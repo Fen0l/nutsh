@@ -163,6 +163,7 @@ impl CliContexts {
             verify_tls: !over.insecure && ctx.verify_tls,
             ca_bundle: over.ca_bundle.clone().or_else(|| ctx.ca_bundle.clone()),
             plain_http: over.plain_http,
+            scheme: crate::session::scheme_of(ctx.auth),
         };
         crate::session::guard_plain_http(&profile)?;
         Ok(profile)
@@ -171,7 +172,7 @@ impl CliContexts {
     /// The account a password is stored under: the *effective* one, so `-u other` looks up
     /// other's own password rather than sending the context user's under another name.
     fn key(profile: &Profile) -> String {
-        nutsh_config::secret_key(&profile.username, &profile.host, profile.port)
+        crate::session::store_key(profile)
     }
 
     /// `--readonly` only ever adds: a context stored read-only stays read-only whatever the
@@ -250,6 +251,8 @@ impl CliContexts {
             host: new.host,
             port: new.port,
             username: new.username,
+            auth: Default::default(),
+            key_id: None,
             verify_tls: !new.insecure,
             ca_bundle: new.ca_bundle,
             cluster: new.cluster,
@@ -621,6 +624,7 @@ mod tests {
             verify_tls: true,
             ca_bundle: None,
             plain_http: true,
+            scheme: nutsh_prism::Scheme::Basic,
         }
     }
 

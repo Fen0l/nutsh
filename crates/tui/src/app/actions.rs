@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// What an action on the collection is built against in place of a row: an entity that holds
+/// nothing, so that nothing can be read off it into a path or a body.
+pub(super) fn collection_stand_in(kind: &'static Kind) -> nutsh_prism::Entity {
+    nutsh_prism::Entity::new(kind, Value::Object(Default::default()), None)
+}
+
 impl App {
     /// The rows an action applies to: the marks in table order, or the row under the cursor.
     ///
@@ -55,11 +61,10 @@ impl App {
         let Some(cursor) = self.cursor_table() else {
             return Vec::new();
         };
-        // Once, not once per row: `subjects` orders the whole table and `selected_entity`
-        // finds the cursor's row in it, and the list asks the same question of every action
-        // the kind has.
-        let count = self.subjects().len().max(1);
-        let entity = self.selected_entity();
+        // Once, not once per action: `subjects` orders the whole table, and the list asks the
+        // same question of every action the kind has.
+        let subjects = self.subjects();
+        let located = self.located(cursor.key, &subjects);
         let mut rows: Vec<menu::Row> = cursor
             .key
             .kind
@@ -69,7 +74,19 @@ impl App {
             .filter(|a| !a.hidden)
             .map(|action| menu::Row {
                 action,
-                reason: self.refusal_for(action, count, entity),
+                // What `start` will ask: an action on the collection is judged on the table,
+                // not on whichever rows happen to be under the cursor or marked.
+                reason: self
+                    .judge_located(
+                        action,
+                        cursor.key,
+                        if action.acts_on_a_row() {
+                            &located
+                        } else {
+                            &[]
+                        },
+                    )
+                    .err(),
             })
             .collect();
         menu::sort(&mut rows);
@@ -117,46 +134,94 @@ impl App {
         self.mode = Mode::Menu;
     }
 
-    /// The single string the menu, a direct key and `:can-i` all render: why this action cannot
-    /// run, or `None` when it can. `count` is the number of rows it would run on, so the bulk
-    /// cap is answered by the same call.
-    pub(super) fn refusal(&self, action: &'static Action, count: usize) -> Option<String> {
-        self.refusal_for(action, count, self.selected_entity())
-    }
-
-    /// [`App::refusal`] with the cursor's row already in hand too, for a caller asking about
-    /// every action of one kind: resolving it orders the whole table, and the menu would
-    /// otherwise order it once per action.
-    pub(super) fn refusal_for(
+    /// Whether `action` may run on `rows` of the table `key`: the confirm it must pass first,
+    /// or the one string the menu, a direct key and the journal all render for why it cannot.
+    ///
+    /// Asked of the rows the action would be sent to and of nothing else. The marks are those
+    /// rows when there are any, and the cursor is then somewhere else entirely, possibly on a
+    /// row of another context; and by the time a form is submitted or a confirm answered, the
+    /// cursor is wherever the table has since put it.
+    pub(super) fn judge(
         &self,
         action: &'static Action,
-        count: usize,
-        entity: Option<&nutsh_prism::Entity>,
-    ) -> Option<String> {
-        let live = self.live.as_ref()?;
-        let cursor = self.cursor_table()?;
-        // A row on a joined context is judged by that context's session - its read-only
-        // flag, its name in the guardrails. Its roles are not resolved: nothing is greyed
-        // on another account's answer, and the Prism Central refuses for itself.
-        let site = self
-            .selected_ext_id()
-            .and_then(|id| Live::split_row_id(&id).0.map(str::to_string))
-            .or_else(|| cursor.key.context.as_deref().map(str::to_string));
+        key: &TableKey,
+        rows: &[(String, String)],
+    ) -> Result<nutsh_catalog::ConfirmKind, String> {
+        self.judge_located(action, key, &self.located(key, rows))
+    }
+
+    /// Whose each of `rows` is, and the row itself, for [`App::judge_located`]: split out for
+    /// the caller asking about every action of one kind, which would otherwise look the same
+    /// rows up once per action.
+    fn located<'a>(
+        &'a self,
+        key: &'a TableKey,
+        rows: &'a [(String, String)],
+    ) -> Vec<(Option<&'a str>, Option<&'a nutsh_prism::Entity>)> {
+        let Some(live) = self.live.as_ref() else {
+            return Vec::new();
+        };
+        rows.iter().map(|(id, _)| live.locate(key, id)).collect()
+    }
+
+    /// [`App::judge`] over rows already located.
+    ///
+    /// Every row is judged by its own context's session - its read-only flag, its name in the
+    /// guardrails - and with its own document, and the strictest answer is the action's: one
+    /// refusal refuses all of it, and otherwise the strongest confirm any row asks for is the
+    /// one shown. The count is the whole bulk's, whichever contexts it spans.
+    ///
+    /// A joined context's roles are not resolved: nothing is greyed on another account's
+    /// answer, and the Prism Central refuses for itself.
+    fn judge_located(
+        &self,
+        action: &'static Action,
+        key: &TableKey,
+        located: &[(Option<&str>, Option<&nutsh_prism::Entity>)],
+    ) -> Result<nutsh_catalog::ConfirmKind, String> {
+        let live = self.live.as_ref().ok_or("not connected")?;
         let unknown = nutsh_core::can_i::CanIndex::unknown("not resolved for a joined context");
         let own = live.can_i.get();
-        let can_i = if site.is_some() { &unknown } else { &own };
-        nutsh_core::actions::reason(
-            Policy {
-                session: live.session_for(site.as_deref()),
-                guardrails: &self.guardrails,
-                can_i,
-            },
-            cursor.key.kind,
-            action,
-            &cursor.key.parents,
-            entity,
-            count,
-        )
+        let count = located.len().max(1);
+        let one = |site: Option<&str>, entity: Option<&nutsh_prism::Entity>| {
+            // A row of a context that has been dropped has no session to be judged by, and
+            // the session's own must not answer for it.
+            let session = live
+                .session_of(site)
+                .ok_or_else(|| format!("{} is no longer joined", site.unwrap_or_default()))?;
+            nutsh_core::actions::judge(
+                Policy {
+                    session,
+                    guardrails: &self.guardrails,
+                    can_i: if site.is_some() { &unknown } else { &own },
+                },
+                key.kind,
+                action,
+                &key.parents,
+                entity,
+                count,
+            )
+        };
+        let Some((first, _)) = located.first() else {
+            // No row at all: the question is about the action on this table, and the menu
+            // still greys by it.
+            return one(key.context.as_deref(), None);
+        };
+        // Said only when it is not obvious: rows of one context are refused in that context's
+        // own words, and a bulk across several has to say which of them refused.
+        let mixed = located.iter().any(|(site, _)| site != first);
+        let mut strength = nutsh_catalog::ConfirmKind::None;
+        for (site, entity) in located {
+            match one(*site, *entity) {
+                Ok(asked) => strength = strength.max(asked),
+                Err(reason) if mixed => {
+                    let context = site.map_or_else(|| live.primary_name(), str::to_string);
+                    return Err(format!("{context}: {reason}"));
+                }
+                Err(reason) => return Err(reason),
+            }
+        }
+        Ok(strength)
     }
 
     /// The row under the cursor, in whichever view has it: the top table, or the focused pane
@@ -168,20 +233,21 @@ impl App {
         live.find_row(cursor.key, &id).map(|(_, e)| e)
     }
 
-    /// Which joined context the pending action's rows come from, when there are peers and the
-    /// rows all come from one: what the confirm names.
+    /// Which context the pending action's rows are on, when there are peers and the rows are
+    /// all on one: what the confirm names.
     fn pending_site(&self) -> Option<String> {
         let live = self.live.as_ref()?;
         if live.peers.is_empty() {
             return None;
         }
         let pending = self.pending.as_ref()?;
-        let key = self.cursor_table()?.key.clone();
         let mut sites: Vec<String> = pending
             .rows
             .iter()
-            .filter_map(|(id, _)| live.find_row(&key, id))
-            .map(|(ctx, _)| ctx.map_or_else(|| live.primary_name(), str::to_string))
+            .map(|(id, _)| {
+                live.site_of(&pending.key, id)
+                    .map_or_else(|| live.primary_name(), str::to_string)
+            })
             .collect();
         sites.dedup();
         match sites.as_slice() {
@@ -195,16 +261,25 @@ impl App {
         // Resolution is lazy: it starts the first time the menu, a curated key or `:can-i`
         // needs it, reporting `Unknown` until it lands.
         self.start_can_i();
-        let subjects = self.subjects();
-        // The count the rows will actually be sent with, and it is already in hand.
-        if let Some(reason) = self.refusal(action, subjects.len().max(1)) {
+        let Some(key) = self.cursor_table().map(|c| c.key.clone()) else {
+            return;
+        };
+        // An action on the collection has no subject: `create` makes a new row and touches
+        // none of the ones on screen, so it runs on an empty table as on a full one, and the
+        // row under the cursor is neither judged nor named for it.
+        let subjects = if action.acts_on_a_row() {
+            self.subjects()
+        } else {
+            Vec::new()
+        };
+        if let Err(reason) = self.judge(action, &key, &subjects) {
             // Every path that could mutate writes a journal entry, including the ones that
             // never reach the network: `:journal` answers "why did nothing happen" too.
-            self.journal_refusal(action, &subjects, &reason);
+            self.journal_refusal(action, &key, &subjects, &reason);
             self.status = Some(reason);
             return;
         }
-        if subjects.is_empty() {
+        if subjects.is_empty() && action.acts_on_a_row() {
             // An empty table, or a cursor on nothing: `reason` is asked with a count of one and
             // usually has nothing to say about it, so the key would otherwise do and say
             // nothing at all.
@@ -223,15 +298,16 @@ impl App {
             }
         };
         let asks = body.is_none() && action.takes_body && !action.form.is_empty();
-        // Before `subjects` is moved into the plan, and it is the count the body will be sent
-        // with: a prefill from the cursor's row is one row's values and nobody else's.
+        // Before `subjects` is moved into the plan, and from the rows the body will be sent
+        // to: a prefill is one row's values and nobody else's.
         let prefill = if asks {
-            self.prefill(action, subjects.len())
+            self.prefill(action, &key, &subjects)
         } else {
             None
         };
         self.pending = Some(Pending {
             action,
+            key,
             rows: subjects,
             body,
             entered: None,
@@ -253,10 +329,12 @@ impl App {
     /// form an edit rather than a replacement. A `POST` to `$actions/clone` makes something
     /// new, and seeding it with the source's name would offer a duplicate as the default.
     ///
-    /// One row only. A bulk action sends one body to every marked row, and the cursor's values
-    /// are nobody's but the cursor's - prefilling there would quietly copy one row over the
-    /// rest. It is still an edit, though, and that is the distinction the empty map carries:
-    /// marked rows exist, so nothing may be invented over them either.
+    /// One row only, and that row is the action's one subject rather than the cursor's: with a
+    /// single mark the two are different rows, and the form would open on one VM's values and
+    /// be written to another. A bulk action sends one body to every marked row, and any one
+    /// row's values are nobody's but its own - prefilling there would quietly copy one row
+    /// over the rest. It is still an edit, though, and that is the distinction the empty map
+    /// carries: marked rows exist, so nothing may be invented over them either.
     ///
     /// `None` is "this is not an edit", which is a different thing from an edit that found no
     /// values: [`Form::over`] invents nothing over an existing entity and seeds a blank form
@@ -265,7 +343,8 @@ impl App {
     pub(super) fn prefill(
         &self,
         action: &'static Action,
-        rows: usize,
+        key: &TableKey,
+        rows: &[(String, String)],
     ) -> Option<std::collections::HashMap<&'static str, String>> {
         if !matches!(action.method, Method::Put | Method::Patch) {
             return None;
@@ -275,12 +354,14 @@ impl App {
         // - over entities that already exist, on a `PUT` that merges what it is handed. One
         // `[{}]` for `disks` sent to every marked row is the same loss the single-row path was
         // fixed for.
-        if rows > 1 {
+        let [(id, _)] = rows else {
             return Some(std::collections::HashMap::new());
-        }
+        };
         Some(
-            self.selected_entity()
-                .map(|e| nutsh_core::actions::current_values(action.form, e))
+            self.live
+                .as_ref()
+                .and_then(|live| live.find_row(key, id))
+                .map(|(_, e)| nutsh_core::actions::current_values(action.form, e))
                 .unwrap_or_default(),
         )
     }
@@ -316,72 +397,46 @@ impl App {
         });
     }
 
-    /// Every borrow is resolved into an owned value before anything mutates `self`: the
-    /// verdict needs the session and the pending action, and both arms need `&mut self`.
+    /// The step after the body is settled: refuse, ask, or send.
+    ///
+    /// Judged again, not carried from `start`: a form can sit open while the background can-i
+    /// resolution lands, and a refusal that arrives in between must not be able to become a
+    /// send. And judged against the pending action's own table and rows, never the view: the
+    /// refusal and the strength of the confirm are one answer about the rows that will be
+    /// sent, so a rule for one context can neither be skipped on that context's rows nor
+    /// applied to another's.
     pub(super) fn confirm_or_run(&mut self) {
-        let Some((action, names)) = self.pending.as_ref().map(|p| {
-            (
-                p.action,
-                p.rows
-                    .iter()
-                    .map(|(_, n)| n.clone())
-                    .collect::<Vec<String>>(),
-            )
-        }) else {
+        let Some(pending) = self.pending.as_ref() else {
             return;
         };
-        // Asked again, not carried from `start`: a form can sit open while the
-        // background can-i resolution lands, and a refusal that arrives in between must not be
-        // able to become a send. The count is the pending rows', which is what will be sent.
-        if let Some(reason) = self.refusal(action, names.len().max(1)) {
-            let rows = self.pending.take().map(|p| p.rows).unwrap_or_default();
-            self.journal_refusal(action, &rows, &reason);
-            self.status = Some(reason);
-            self.confirm = None;
-            self.menu = None;
-            self.mode = self.acting_from();
-            return;
-        }
-        let Some((kind, verdict)) = self.live.as_ref().and_then(|live| {
-            let kind = self.cursor_table()?.key.kind;
-            let context = live.session.context.as_deref().unwrap_or("(env)");
-            Some((
-                kind,
-                self.guardrails.verdict(
-                    context,
-                    kind,
-                    action,
-                    names.len(),
-                    &live.can_i.get().can(action),
-                ),
-            ))
-        }) else {
-            return;
-        };
-        match verdict {
-            Verdict::Confirm(strength) => {
+        let action = pending.action;
+        match self.judge(action, &pending.key, &pending.rows) {
+            Err(reason) => {
+                if let Some(p) = self.pending.take() {
+                    self.journal_refusal(action, &p.key, &p.rows, &reason);
+                }
+                self.status = Some(reason);
+                self.confirm = None;
+                self.menu = None;
+                self.mode = self.acting_from();
+            }
+            Ok(nutsh_catalog::ConfirmKind::None) => self.run_pending(),
+            Ok(strength) => {
+                // An action on the collection is confirmed against the collection's name.
+                let names: Vec<String> = if pending.rows.is_empty() {
+                    vec![pending.key.kind.display.to_string()]
+                } else {
+                    pending.rows.iter().map(|(_, n)| n.clone()).collect()
+                };
                 let site = self.pending_site();
                 self.confirm = Some(Confirm::open(
                     strength,
                     action.title(),
-                    kind.display,
+                    pending.key.kind.display,
                     &names,
                     site.as_deref(),
                 ));
                 self.mode = Mode::Confirm;
-            }
-            Verdict::Allow => self.run_pending(),
-            // Unreachable: the refusal above answered every one of these and returned. Spelled
-            // out rather than left to a `_ => self.run_pending()`, so a verdict added later
-            // cannot become a send by falling through.
-            Verdict::ReadOnly
-            | Verdict::Deny(_)
-            | Verdict::NotPermitted(_)
-            | Verdict::TooMany { .. } => {
-                self.pending = None;
-                self.confirm = None;
-                self.menu = None;
-                self.mode = self.acting_from();
             }
         }
     }
@@ -400,17 +455,22 @@ impl App {
         self.confirm = None;
         self.menu = None;
         self.mode = self.acting_from();
+        // The last thing before the wire, and the only check every path to it passes: a
+        // confirm can sit open as long as a form can, and what a context refuses by the time
+        // it is answered is not sent there. All of it or none, as everywhere else.
+        if let Err(reason) = self.judge(pending.action, &pending.key, &pending.rows) {
+            self.journal_refusal(pending.action, &pending.key, &pending.rows, &reason);
+            self.status = Some(reason);
+            return;
+        }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             self.status = Some("no async runtime: cannot act from here".into());
             return;
         };
-        // Everything `self` owns and the loop needs, taken before `live` is borrowed mutably -
-        // the cursor's table included, since `cursor_table` borrows the stack `live` is in.
+        // Everything `self` owns and the loop needs, taken before `live` is borrowed mutably.
         let tx = self.poll_tx.clone();
         let now = self.now;
-        let Some(key) = self.cursor_table().map(|c| c.key.clone()) else {
-            return;
-        };
+        let key = pending.key.clone();
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -419,25 +479,39 @@ impl App {
         let primary = live.primary_name();
         // Planned and journalled here, on the UI thread, so the journal holds the rows in table
         // order whatever the network does with them. Each row goes to the client of the
-        // context it was listed from.
+        // context it was listed from, and to no other: a context with no session left is a
+        // failure, never the session's own client.
         let mut work: Vec<(
             std::sync::Arc<nutsh_prism::Client>,
             nutsh_core::actions::Plan,
             JournalId,
         )> = Vec::new();
         let mut failures: Vec<String> = Vec::new();
-        for (ext_id, _) in &pending.rows {
-            let Some((site, entity)) = live
-                .find_row(&key, ext_id)
-                .map(|(ctx, e)| (ctx.map(str::to_string), e.clone()))
-            else {
+        // What each request is for: the rows, each with the context it was listed from, or
+        // for an action on the collection the table itself, in the context the table is in.
+        let on_collection = !pending.action.acts_on_a_row();
+        let targets: Vec<(Option<String>, nutsh_prism::Entity)> = if on_collection {
+            vec![(
+                key.context.as_deref().map(str::to_string),
+                collection_stand_in(kind),
+            )]
+        } else {
+            pending
+                .rows
+                .iter()
+                .filter_map(|(ext_id, _)| {
+                    let (site, entity) = live.locate(&key, ext_id);
+                    Some((site.map(str::to_string), entity?.clone()))
+                })
+                .collect()
+        };
+        for (site, entity) in targets {
+            let site = site.as_deref();
+            let context = site.map_or_else(|| primary.clone(), str::to_string);
+            let Some(client) = live.session_of(site).map(|s| s.client.clone()) else {
+                failures.push(format!("{context} is no longer joined"));
                 continue;
             };
-            let context = site.clone().unwrap_or_else(|| primary.clone());
-            let client = site
-                .as_deref()
-                .and_then(|name| live.peers.iter().find(|p| &*p.name == name))
-                .map_or_else(|| live.session.client.clone(), |p| p.session.client.clone());
             // Built here, per row, rather than once at submit: `$ext_id` and `$now+30d` are
             // substituted against the row the request is for, so ten marked VMs snapshot
             // themselves rather than the one the cursor happened to be on. A curated constant
@@ -457,7 +531,15 @@ impl App {
                 },
                 None => pending.body.clone(),
             };
-            let plan =
+            // What a new row will be called, where the body says: the one name there is for
+            // the status line and the journal to use.
+            let named = body
+                .as_ref()
+                .filter(|_| on_collection)
+                .and_then(|b| b.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let mut plan =
                 match nutsh_core::actions::plan(kind, &entity, pending.action, &parents, body) {
                     Ok(p) => p,
                     Err(e) => {
@@ -465,6 +547,9 @@ impl App {
                         continue;
                     }
                 };
+            if on_collection {
+                plan.name = named.unwrap_or_else(|| kind.display.to_string());
+            }
             let journal = live.journal.record(
                 Attempt {
                     context: &context,
@@ -484,7 +569,8 @@ impl App {
             // set would let the next keypress re-run the same bulk on the same rows. Kept when
             // nothing could be planned, so a refusal leaves the selection to try something else
             // with.
-            if let Some(view) = live.table_mut() {
+            // An action on the collection never used them, and leaves them as they were.
+            if !on_collection && let Some(view) = live.table_mut() {
                 view.marks.clear();
             }
             runtime.spawn(async move {

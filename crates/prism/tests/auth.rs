@@ -30,6 +30,16 @@ fn profile(pc: &MockPc) -> Profile {
         verify_tls: true,
         ca_bundle: None,
         plain_http: true,
+        scheme: nutsh_prism::Scheme::Basic,
+    }
+}
+
+/// The same Prism Central, as a service account holding an API key.
+fn key_profile(pc: &MockPc) -> Profile {
+    Profile {
+        username: "svc-nutsh".into(),
+        scheme: nutsh_prism::Scheme::ApiKey,
+        ..profile(pc)
     }
 }
 
@@ -487,4 +497,158 @@ async fn a_refused_credential_is_in_the_ring_as_refused() {
     );
     assert!(presented.path.starts_with("/api/"), "{}", presented.path);
     assert!(!presented.path.contains("127.0.0.1"), "path, not URL");
+}
+
+/// Once session reuse is given up every request carries the credential, and a credential that
+/// stops being accepted then is refused once per request already on the wire. So the number on
+/// the wire at once is held under the valve's cap: eight callers, and never more than
+/// `PRESENTATIONS - 1` of them out together, before the refusal or after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_a_session_a_refusal_costs_fewer_requests_than_the_valve_allows() {
+    let gate = Gate::new();
+    let pc = MockPc::builder()
+        .no_session_cookies()
+        .hold_path(VMS, &gate)
+        .start()
+        .await;
+    let c = Arc::new(Client::connect(&profile(&pc), "secret").unwrap());
+    // Two presentations that open no session are what gives session reuse up.
+    for _ in 0..3 {
+        c.get_path(ONE_HOST).await.unwrap();
+    }
+    let callers: Vec<_> = (0..8)
+        .map(|_| {
+            let c = Arc::clone(&c);
+            tokio::spawn(async move { c.list_page(vm(), 0, &ListOptions::default()).await })
+        })
+        .collect();
+    // Long enough for the pacing to have let all eight out: the answers are held, so without
+    // the cap they pile up on the wire at whatever rate the budget allows.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let cap = valve::PRESENTATIONS - 1;
+    assert_eq!(pc.requests_to(VMS).len(), cap, "held to the cap in flight");
+
+    pc.refuse_credential();
+    gate.release(8);
+    for caller in callers {
+        let _ = caller.await.unwrap();
+    }
+    assert!(c.auth_rejected());
+    assert!(
+        pc.requests_to(VMS).len() <= 2 * cap,
+        "{} requests carried a credential that was being refused",
+        pc.requests_to(VMS).len()
+    );
+}
+
+/// A service account's key goes out in its own header, never as Basic, and from there the
+/// session is ridden exactly as a password's is.
+#[tokio::test]
+async fn an_api_key_is_presented_once_in_its_own_header_and_the_session_is_ridden() {
+    let pc = MockPc::builder()
+        .api_key("k".repeat(32).as_str())
+        .start()
+        .await;
+    let c = Client::connect(&key_profile(&pc), &"k".repeat(32)).unwrap();
+    for _ in 0..4 {
+        c.get_path(ONE_VM).await.unwrap();
+    }
+    let requests = pc.requests();
+    assert_eq!(presentations(&pc), 1, "one presentation, then the session");
+    assert_eq!(
+        requests[0].header("x-ntnx-api-key"),
+        Some("k".repeat(32).as_str())
+    );
+    assert!(requests.iter().all(|r| r.header("authorization").is_none()));
+    assert_eq!(bare(&pc), 0);
+}
+
+/// A key the Prism Central refuses is terminal on the same terms as a password: one request,
+/// and nothing after it.
+#[tokio::test]
+async fn a_refused_api_key_is_presented_exactly_once() {
+    let pc = MockPc::builder().api_key("right").start().await;
+    let c = Client::connect(&key_profile(&pc), "wrong").unwrap();
+    for _ in 0..5 {
+        let e = c
+            .list_page(vm(), 0, &ListOptions::default())
+            .await
+            .expect_err("a wrong key is refused");
+        assert!(matches!(e, PrismError::Auth), "{e:?}");
+    }
+    assert_eq!(pc.requests().len(), 1, "one presentation, five attempts");
+    assert!(c.auth_rejected());
+}
+
+/// A Prism Central that opens no session for a key leaves every request carrying it, and that
+/// is not a failure.
+#[tokio::test]
+async fn an_api_key_that_opens_no_session_is_carried_on_every_request() {
+    let pc = MockPc::builder()
+        .api_key("right")
+        .no_session_cookies()
+        .start()
+        .await;
+    let c = Client::connect(&key_profile(&pc), "right").unwrap();
+    for _ in 0..6 {
+        c.get_path(ONE_VM).await.unwrap();
+    }
+    assert_eq!(pc.requests().len(), 6);
+    assert_eq!(presentations(&pc), 6);
+    assert!(!c.auth_rejected());
+}
+
+/// The same cap while one mode hands over to the other. Requests that queued for the gate
+/// before session reuse was given up still come through it afterwards, one at a time, while
+/// new ones no longer wait for it: the two together are held to the cap, not each to its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_cap_holds_while_session_reuse_is_being_given_up() {
+    let gate = Gate::new();
+    let pc = MockPc::builder()
+        .no_session_cookies()
+        .hold_path(VMS, &gate)
+        .start()
+        .await;
+    let c = Arc::new(Client::connect(&profile(&pc), "secret").unwrap());
+    let spawn = |n: usize| -> Vec<_> {
+        (0..n)
+            .map(|_| {
+                let c = Arc::clone(&c);
+                tokio::spawn(async move { c.list_page(vm(), 0, &ListOptions::default()).await })
+            })
+            .collect()
+    };
+    // Six on a client nothing has answered yet: one presents, five queue behind the gate.
+    let mut callers = spawn(6);
+    let arrived = |n: usize| {
+        let pc = &pc;
+        async move {
+            for _ in 0..500 {
+                if pc.requests_to(VMS).len() >= n {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    };
+    // Long enough for the pacing to have let all six as far as the gate.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    // Two answers that open no session give reuse up, with four still queued on the gate.
+    arrived(1).await;
+    gate.release(1);
+    arrived(2).await;
+    gate.release(1);
+    arrived(3).await;
+    // And four that never saw the gate at all.
+    callers.extend(spawn(4));
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let in_flight = pc.requests_to(VMS).len() - 2;
+    assert!(
+        in_flight < valve::PRESENTATIONS,
+        "{in_flight} requests carried the credential at once"
+    );
+    gate.release(16);
+    for caller in callers {
+        caller.await.unwrap().unwrap();
+    }
 }

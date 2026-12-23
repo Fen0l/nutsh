@@ -7,6 +7,63 @@ state. This file says what each release added, fixed or changed, newest first.
 Sections: ✨ new · 🐛 fixed · 🔒 security · ⚡ performance · 🎨 look · 📚 docs · 📦 release ·
 ⚠️ known limitations.
 
+## Unreleased
+
+### ✨ API keys
+
+- A context can authenticate as a service account with an API key instead of a password:
+  `ctx add NAME --host H --username SERVICE-ACCOUNT --auth api-key`, then `ctx login NAME`
+  asks for the key, checks it and stores it where a password is stored. `NUTSH_API_KEY` is
+  the non-interactive way in. The key travels in `X-ntnx-api-key`, and a key the Prism
+  Central refuses is presented once, like a password.
+- `nutsh ctx key create NAME --from CONTEXT --service-account USERNAME` creates a key on an
+  existing service account with the account behind CONTEXT, stores it, and adds the read-only
+  context NAME that uses it. The key's value is never printed. `nutsh ctx key revoke NAME
+  --from CONTEXT` revokes it and removes the context and the stored key. Both change the
+  Prism Central, so CONTEXT must be one that may write and that no guardrail denies, and
+  `--readonly` refuses them. Revoke takes the one key the context was created with. One
+  context holds the key of one service account on one Prism Central; the key is created
+  without an expiry of its own.
+- Keys are managed from the TUI as well: `⏎` on a user's row opens its Keys, with status,
+  type, expiry and last use. `a` then `Create API key` asks for a name and opens the answer,
+  the one place the key's value is ever shown; revoking or deleting a key asks for its name.
+- An action that creates something runs on an empty table, and no longer needs a row under
+  the cursor that it had nothing to do with.
+
+### 🔒 Security
+
+- `--check -c a,b` no longer presents `NUTSH_PASSWORD` to every context it names. The
+  variable is the first context's password; the others are read from the secret store.
+- A stored API key is kept apart from a stored password for the same account name, so
+  neither can be sent in the other's place.
+- With several Prism Centrals joined, a row that has left the session's own table is no
+  longer acted on in another Prism Central that holds the same id.
+- On a Prism Central that hands out no session cookie, where every request carries the
+  credential, at most two requests carry it at once, so a credential that stops being accepted
+  mid-session is refused at most twice before everything stops.
+- With several Prism Centrals joined, an action is judged by the rows it will run on and not
+  by the row under the cursor: marked rows of a read-only or guardrail-denied context refuse
+  the whole action, a `[[guardrails]]` rule scoped to a joined context sets the confirm on
+  that context's rows, and an action in a table opened from a joined context's row is
+  confirmed, sent and journalled against that Prism Central. An action on a row of a context
+  that is no longer joined is refused rather than sent to the session.
+- A `[[guardrails]]` rule can raise the confirm an action asks for but no longer lower it:
+  `confirm = "yes"` or `"none"` on `delete` still asks for the name.
+- Dependencies updated for five advisories: `rustls-webpki` and `webpki-root-certs`
+  (distrusted intermediates), `url`, `cookie` and `ctutils`.
+
+### 🐛 Fixed
+
+- An action with a form started from a page pane, a user's `change-state` from the Admin
+  Center for instance, or on a row of a joined context, no longer stops at "the row this
+  action was started on is gone". The action now keeps the table it was started on, and the
+  form, the confirm and the run all read the row from there.
+- A refusal on a page pane is in `:journal` like one on a table, and a refused row of a joined
+  context is journalled under that context rather than the primary's.
+- `ctx add --force` keeps the replaced context's skin, as it keeps its read-only setting.
+- An update form opened with one row marked starts from that row's values instead of the
+  cursor's, and `esc` on a form opened from the detail pane returns to the pane.
+
 ## 0.3.0 - 2026-10-16
 
 ### 🐛 Fixed

@@ -477,3 +477,41 @@ async fn the_demo_never_logs_its_credential() {
         "the demo logged in, and said so without the value:\n{written}"
     );
 }
+
+/// The same rule for the third credential this program can hold. A service account's key is
+/// one header value and nothing else, so the scan is for that value: at full verbosity it is in
+/// neither stream of a run that authenticated with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_on_an_api_key_leaks_no_key() {
+    const KEY: &str = "9f1c2b7ad04e4c53b8e6a1d3f5c7e9b0";
+    let pc = MockPc::builder().api_key(KEY).start().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("config.toml"),
+        format!(
+            "current_context = \"svc\"\n[contexts.svc]\nhost = \"{}\"\nport = {}\nusername = \"svc-backup\"\nauth = \"api-key\"\n",
+            pc.host(),
+            pc.port()
+        ),
+    )
+    .unwrap();
+    let out = run(
+        vec!["--check".into(), "--plain-http".into()],
+        dir.path().to_path_buf(),
+        vec![("NUTSH_API_KEY", KEY.into()), ("NUTSH_LOG", "trace".into())],
+    )
+    .await;
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    let sent = pc
+        .requests()
+        .iter()
+        .filter(|r| r.header("x-ntnx-api-key") == Some(KEY))
+        .count();
+    assert!(sent > 0, "no request carried the key");
+    assert!(stderr.contains("credential=presented"), "{stderr}");
+    for (what, text) in [("stderr", &stderr), ("stdout", &stdout)] {
+        assert!(!text.contains(KEY), "{what} carries the API key");
+    }
+}

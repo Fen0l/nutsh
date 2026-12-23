@@ -277,6 +277,16 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// Tests only: the journal as `:journal` would list it, oldest first. The journal is
+    /// written on the key that started the action, before anything is spawned, so it is the
+    /// one place a test can read "nothing was sent" without racing the request.
+    pub fn journal_for_test(&self) -> Vec<nutsh_core::journal::Entry> {
+        self.live
+            .as_ref()
+            .map(|l| l.journal.entries().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Tests only: waits for the next connect result and applies it.
     ///
     /// The event loop cannot call this, which is why it is not on its path: it selects over the

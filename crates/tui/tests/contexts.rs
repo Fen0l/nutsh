@@ -107,6 +107,7 @@ impl Contexts for Fake {
                 verify_tls: true,
                 ca_bundle: None,
                 plain_http: true,
+                scheme: nutsh_prism::Scheme::Basic,
             };
             let scope = nutsh_core::session::Scope {
                 context: Some(name.clone()),

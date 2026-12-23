@@ -11,7 +11,7 @@ use nutsh_core::contexts::{ConnectRequest, Connected, Contexts};
 // Re-exported through `app`, where `Config` names it: a caller that builds a `Config` - the
 // binary, and every frame test - should not have to reach past the TUI for one of its fields.
 pub use nutsh_core::contexts::Header;
-use nutsh_core::guardrails::{Guardrails, Verdict};
+use nutsh_core::guardrails::Guardrails;
 use nutsh_core::journal::{Attempt, Journal, JournalId, JournalOutcome};
 use nutsh_core::scheduler::{Msg, Scheduler, SubId, Subscription};
 use nutsh_core::session::Session;
@@ -361,6 +361,54 @@ impl Live {
         })
     }
 
+    /// The context a row of `key` is read and acted through, and the row itself while the
+    /// store still has it. `None` for the context is the session's own.
+    ///
+    /// A merged row id names its peer, and `find_row` answers with it. A table drilled into
+    /// from a peer's row is the other shape: its ids are bare and its rows sit under a key
+    /// that carries the context, so there the key is the only thing that says whose they are.
+    /// Everything that judges, confirms, sends or journals a row asks here, so the four
+    /// cannot name different Prism Centrals for the same row.
+    pub(crate) fn locate<'a>(
+        &'a self,
+        key: &'a TableKey,
+        id: &'a str,
+    ) -> (Option<&'a str>, Option<&'a nutsh_prism::Entity>) {
+        let named = Live::split_row_id(id).0;
+        // `find_row` will answer a bare id the session no longer has with the first peer
+        // holding the same extId, which is right for reading a row and wrong here: two Prism
+        // Centrals can hold one extId, and a row that has left the session's table is gone,
+        // not somebody else's. A peer is only ever named by the id or by the key.
+        let found = self
+            .find_row(key, id)
+            .filter(|(site, _)| site.is_none() || named.is_some());
+        let site = found
+            .and_then(|(site, _)| site)
+            .or(named)
+            .or(key.context.as_deref());
+        (site, found.map(|(_, e)| e))
+    }
+
+    /// [`Live::locate`]'s context alone.
+    pub(crate) fn site_of<'a>(&'a self, key: &'a TableKey, id: &'a str) -> Option<&'a str> {
+        self.locate(key, id).0
+    }
+
+    /// The session a mutation on `context` goes through, or `None` when the peer it names is
+    /// no longer joined. Not [`Live::session_for`]: that one falls back to the session's own,
+    /// which is right for reading a limit off and wrong for sending to, because two Prism
+    /// Centrals can hold an entity with the same extId.
+    pub(crate) fn session_of(&self, context: Option<&str>) -> Option<&Session> {
+        match context {
+            None => Some(&self.session),
+            Some(name) => self
+                .peers
+                .iter()
+                .find(|p| &*p.name == name)
+                .map(|p| &p.session),
+        }
+    }
+
     /// Unsubscribe `sub` from whichever scheduler holds it.
     pub(crate) fn unsubscribe_any(&mut self, sub: SubId) {
         for s in self.schedulers_mut() {
@@ -389,8 +437,8 @@ impl Live {
         self.schedulers_mut().find(|s| s.is_live(sub))
     }
 
-    /// The session a row on `context` is read and acted through: the peer's, or the
-    /// session's own. Its `readonly` and its name are what the guardrails judge by.
+    /// The session a row on `context` is read through: the peer's, or the session's own when
+    /// the peer is gone. For reading only; a mutation asks [`Live::session_of`].
     pub(crate) fn session_for(&self, context: Option<&str>) -> &Session {
         context
             .and_then(|name| self.peers.iter().find(|p| &*p.name == name))
@@ -692,6 +740,11 @@ pub enum Open {
 /// hand work to each other with it, and nothing outside builds one.
 pub(crate) struct Pending {
     pub(crate) action: &'static Action,
+    /// The table the action was started on: the top table, or the focused pane of a page.
+    /// Every later step - the form's check, the confirm, the run - resolves `rows` against
+    /// this and not against whatever the view is by then, because a page has no top table and
+    /// a joined table's row ids name the context they are from.
+    pub(crate) key: TableKey,
     pub(crate) rows: Vec<(String, String)>,
     /// The one constant body the catalog curated for this action, sent to every row as it is
     /// written. `acknowledge` and `resolve` are one endpoint told apart by nothing else.

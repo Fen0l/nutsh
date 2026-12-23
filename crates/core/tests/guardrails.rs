@@ -295,3 +295,41 @@ fn outcome_labels_borrow_the_constants_and_do_not_prefix_a_denial_twice() {
         "unknown: still running after 15m"
     );
 }
+
+/// A rule may raise a confirm floor and never lower it, whichever order the rules are read in:
+/// the user's come before the built-ins, and a weaker `confirm` there must not shadow the
+/// built-in that makes `delete` ask for the name. Read off the catalog's own `delete`, on a
+/// kind whose action carries no floor of its own, so the built-in rule is the only thing
+/// holding it up.
+#[test]
+fn a_user_rule_cannot_lower_the_built_in_confirm_on_delete() {
+    let yes = CanI::Yes {
+        via: "Admin".into(),
+    };
+    let disk = kind("vmm.ahv.config.Disk").unwrap();
+    let delete = disk.action("delete").unwrap();
+    assert_eq!(
+        delete.confirm,
+        ConfirmKind::None,
+        "the catalog leaves this floor to the built-in rule"
+    );
+    for weaker in ["yes", "none"] {
+        let g = rails(&format!(
+            "[[guardrails]]\nactions = [\"delete\"]\nconfirm = \"{weaker}\"\n"
+        ));
+        assert_eq!(
+            g.verdict("lab", disk, delete, 1, &yes),
+            Verdict::Confirm(ConfirmKind::TypeName),
+            "confirm = {weaker:?} on a user rule"
+        );
+    }
+    // Raising still works, and it is the strongest matching rule that sets the floor.
+    let g = rails(
+        "[[guardrails]]\nactions = [\"power-off\"]\nconfirm = \"none\"\n\n\
+         [[guardrails]]\nactions = [\"power-off\"]\nconfirm = \"type-name\"\n",
+    );
+    assert_eq!(
+        g.verdict("lab", vm(), act("power-off"), 1, &yes),
+        Verdict::Confirm(ConfirmKind::TypeName)
+    );
+}

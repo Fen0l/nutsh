@@ -33,9 +33,12 @@ impl App {
         self.live.as_ref().map_or(0, |l| l.journal.entries().len())
     }
 
+    /// One `Denied` entry per subject, under the context each row was listed from and with its
+    /// own extId, as `run_pending` records a send: both ask [`Live::site_of`] whose row it is.
     pub(super) fn journal_refusal(
         &mut self,
         action: &'static Action,
+        key: &TableKey,
         subjects: &[(String, String)],
         reason: &str,
     ) {
@@ -43,18 +46,35 @@ impl App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        let Some(view) = live.table() else { return };
-        let kind = view.key.kind;
-        let context = live
-            .session
-            .context
-            .clone()
-            .unwrap_or_else(|| "(env)".into());
-        for (ext_id, name) in subjects {
+        let primary = live.primary_name();
+        // An action on the collection has no row to be refused on, and is still refused.
+        if subjects.is_empty() {
+            let context = key
+                .context
+                .as_deref()
+                .map_or_else(|| primary.clone(), str::to_string);
             live.journal.record(
                 Attempt {
                     context: &context,
-                    kind,
+                    kind: key.kind,
+                    ext_id: "",
+                    name: key.kind.display,
+                    action: action.name,
+                },
+                now,
+                JournalOutcome::Denied(reason.to_string()),
+            );
+            return;
+        }
+        for (id, name) in subjects {
+            let (_, ext_id) = Live::split_row_id(id);
+            let context = live
+                .site_of(key, id)
+                .map_or_else(|| primary.clone(), str::to_string);
+            live.journal.record(
+                Attempt {
+                    context: &context,
+                    kind: key.kind,
                     ext_id,
                     name,
                     action: action.name,

@@ -84,6 +84,14 @@ nutsh                                                        # the Dashboard; no
 A new context refuses every action until you say otherwise: `nutsh ctx add home --force --write`
 with the same flags, or untick read-only in the Contexts screen's form.
 
+A context can use a service account's API key instead of a password. With a context that may
+write, `nutsh ctx key create ops --from home --service-account svc-nutsh` creates a key on that
+service account, stores it where a password would be stored, and adds the read-only context
+`ops` that authenticates with it; `nutsh ctx key revoke ops --from home` takes it back. The
+service account must already exist and hold its roles. A key made elsewhere goes in with
+`nutsh ctx add ops --host pc.example.com --username svc-nutsh --auth api-key` and `nutsh ctx
+login ops`. The key is never printed, and never in the config file, `argv`, a log or the cache.
+
 Then, inside:
 
 - `:` opens the palette. Type `vm`, `alerts`, `tasks`, or any of 232 kinds by name or alias.
@@ -153,9 +161,9 @@ file, cache, logging and pacing in [docs/reference.md](docs/reference.md).
 | measure | count | share of kinds |
 |---|---:|---:|
 | kinds the curated menu opens, every one with hand-picked columns | 74 | 32% |
-| kinds with hand-picked columns, in all | 78 | 34% |
+| kinds with hand-picked columns, in all | 79 | 34% |
 | kinds with a written detail layout | 12 | 5% |
-| kinds left to the namespace explorer, columns derived from the schema | 154 | 66% |
+| kinds left to the namespace explorer, columns derived from the schema | 153 | 66% |
 
 [docs/coverage.md](docs/coverage.md) breaks this down per namespace.
 <!-- coverage:end -->

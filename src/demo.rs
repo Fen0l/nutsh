@@ -169,6 +169,8 @@ fn context(pc: &MockPc, username: &str, cluster: Option<&str>) -> Context {
         host: pc.host(),
         port: pc.port(),
         username: username.to_string(),
+        auth: Default::default(),
+        key_id: None,
         verify_tls: true,
         ca_bundle: None,
         cluster: cluster.map(str::to_string),
@@ -335,7 +337,7 @@ async fn session(
             now: a.snapshot.then_some(now),
         },
         &conn,
-        None,
+        crate::session::FromEnv::default(),
         config_path,
         secrets,
     )
@@ -481,6 +483,7 @@ mod tests {
             verify_tls: true,
             ca_bundle: None,
             plain_http: true,
+            scheme: nutsh_prism::Scheme::Basic,
         }
     }
 

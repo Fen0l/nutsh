@@ -19,8 +19,8 @@ pub mod keyring_store;
 pub use error::ConfigError;
 pub use file::{load, save};
 pub use model::{
-    Config, Context, DEFAULT_PORT, Header, Interval, LogLevel, Nav, Refresh, RuleSpec, Word,
-    secret_key, valid_name,
+    Auth, Config, Context, DEFAULT_PORT, Header, Interval, LogLevel, Nav, Refresh, RuleSpec, Word,
+    secret_key, secret_key_for, valid_name,
 };
 pub use paths::{cache_dir, config_path, logs_dir, secrets_dir};
 pub use secrets::{FileStore, MemoryStore, SecretStore, Secrets};

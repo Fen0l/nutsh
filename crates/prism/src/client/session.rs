@@ -184,6 +184,34 @@ impl SessionJar {
     }
 }
 
+/// The header a service account's API key travels in. Declared by every namespace's document
+/// as `apiKeyAuthScheme`.
+pub(super) const API_KEY_HEADER: &str = "x-ntnx-api-key";
+
+/// What proves who this client is. Exactly one, for the life of the client. No `Debug`: neither
+/// variant may reach a log or an error text.
+pub(super) enum Credential {
+    /// Sent as HTTP Basic beside the profile's username.
+    Password(String),
+    /// Sent whole in [`API_KEY_HEADER`], already marked sensitive.
+    ApiKey(header::HeaderValue),
+}
+
+/// How many requests may carry the credential at once, whichever way they came to carry it.
+/// One fewer than the valve's cap, so a credential that stops being accepted mid-session
+/// cannot be refused [`crate::valve::PRESENTATIONS`] times by requests already in flight.
+pub(super) const UNRIDDEN: usize = crate::valve::PRESENTATIONS - 1;
+
+/// What a request holds while it carries the credential. Nothing, for one riding a session.
+#[derive(Default)]
+pub(super) struct Permits<'a> {
+    /// The single-flight gate: held by the one request that is opening a session, and only
+    /// ever held, never read.
+    _gate: Option<tokio::sync::SemaphorePermit<'a>>,
+    /// One of the [`UNRIDDEN`]: held by every request with the credential on the wire.
+    carrying: Option<tokio::sync::SemaphorePermit<'a>>,
+}
+
 /// What this Prism Central has said about the credential. Every transition is one way, and
 /// the session is the jar's business, so nothing here unwinds when a session ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,6 +236,10 @@ pub(super) struct Auth {
     pub(super) state: std::sync::Mutex<AuthState>,
     /// One permit, taken by every request that has no session to ride.
     pub(super) gate: tokio::sync::Semaphore,
+    /// [`UNRIDDEN`] permits, one for every request that carries the credential: the gate's
+    /// holder, and each request once session reuse has been given up. Counted in one place
+    /// so the two cannot add up past the cap while one mode hands over to the other.
+    pub(super) unridden: tokio::sync::Semaphore,
 }
 
 impl Auth {
@@ -215,6 +247,7 @@ impl Auth {
         Auth {
             state: std::sync::Mutex::new(AuthState::Unauthenticated),
             gate: tokio::sync::Semaphore::new(1),
+            unridden: tokio::sync::Semaphore::new(UNRIDDEN),
         }
     }
 
@@ -538,13 +571,34 @@ impl Client {
     /// only while this request holds the permit, and the holder presents exactly when the jar has
     /// nothing to ride: both read behind the permit, so one emptied jar buys one presentation
     /// however many requests are in flight. The jar, not [`AuthState`], decides. The exception is
-    /// the degraded mode after [`GIVE_UP_RENEWALS`]: every request carries the credential, no gate.
-    pub(super) async fn carry(
-        &self,
-        pass: Pass,
-    ) -> Result<(Carry, Option<tokio::sync::SemaphorePermit<'_>>), PrismError> {
+    /// the degraded mode after [`GIVE_UP_RENEWALS`]: every request carries the credential,
+    /// [`UNRIDDEN`] at a time, and none after a refusal.
+    /// One of the [`UNRIDDEN`] permits, for a request about to put the credential on the
+    /// wire. Checked behind the permit: whoever held it before may have been refused, and
+    /// this request must not be the next to find out.
+    pub(super) async fn carrying(&self) -> Result<tokio::sync::SemaphorePermit<'_>, PrismError> {
+        let permit = self
+            .auth
+            .unridden
+            .acquire()
+            .await
+            .map_err(|_| PrismError::Auth)?;
+        if self.auth.state() == AuthState::Rejected || !self.valve.open() {
+            return Err(PrismError::Auth);
+        }
+        Ok(permit)
+    }
+
+    pub(super) async fn carry(&self, pass: Pass) -> Result<(Carry, Permits<'_>), PrismError> {
         if !self.jar.usable() {
-            return Ok((Carry::Credential, None));
+            let carrying = Some(self.carrying().await?);
+            return Ok((
+                Carry::Credential,
+                Permits {
+                    _gate: None,
+                    carrying,
+                },
+            ));
         }
         match (self.auth.state(), pass) {
             // This Prism Central has refused this credential, and the one thing that must never
@@ -554,7 +608,7 @@ impl Client {
             // has answered, and a session to ride. Nothing here needs excluding.
             (AuthState::Established, Pass::First) => {
                 if let Some((generation, cookie)) = self.jar.ride() {
-                    return Ok((Carry::Session(generation, cookie), None));
+                    return Ok((Carry::Session(generation, cookie), Permits::default()));
                 }
             }
             _ => {}
@@ -575,9 +629,18 @@ impl Client {
             // Dropping the permit here is what keeps the client concurrent: the gate is for
             // authenticating, not for the session it opens.
             (Pass::First | Pass::Renewing, Some((generation, cookie))) => {
-                Ok((Carry::Session(generation, cookie), None))
+                Ok((Carry::Session(generation, cookie), Permits::default()))
             }
-            _ => Ok((Carry::Credential, Some(permit))),
+            _ => {
+                let carrying = Some(self.carrying().await?);
+                Ok((
+                    Carry::Credential,
+                    Permits {
+                        _gate: Some(permit),
+                        carrying,
+                    },
+                ))
+            }
         }
     }
 
@@ -595,7 +658,7 @@ impl Client {
             self.metrics.record_call(refused_call(template));
             return Err(PrismError::Auth);
         }
-        let (carry, permit) = match self.carry(pass).await {
+        let (carry, mut permit) = match self.carry(pass).await {
             Ok(pair) => pair,
             Err(e) => {
                 refused_before_the_network(template);
@@ -613,7 +676,12 @@ impl Client {
             Carry::Credential => (
                 None,
                 None,
-                req.basic_auth(&self.username, Some(&self.password)),
+                match &self.credential {
+                    Credential::Password(password) => {
+                        req.basic_auth(&self.username, Some(password))
+                    }
+                    Credential::ApiKey(key) => req.header(API_KEY_HEADER, key.clone()),
+                },
             ),
             Carry::Session(generation, cookie) => (
                 Some(generation),
@@ -675,7 +743,14 @@ impl Client {
                 let wait = retry_after(first.headers());
                 tracing::warn!(?wait, "rate limited, retrying once");
                 self.drain_bucket(&method, template, wait);
+                // Not across the wait: the server named up to a minute, and the permits that
+                // bound who carries the credential are few enough that two sleepers would
+                // hold every other request off for the whole of it.
+                let carried_it = permit.carrying.take().is_some();
                 tokio::time::sleep(wait).await;
+                if carried_it {
+                    permit.carrying = Some(self.carrying().await?);
+                }
                 // The clock restarts on the retry: the elapsed below measures the request that
                 // actually produced `resp`, and the `Retry-After` sleep stays where it belongs,
                 // in `throttled`. Folding a wait the server named - five seconds by default,

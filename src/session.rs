@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, bail};
 use nutsh_config::Secrets;
-use nutsh_prism::{CertificateReason, PrismError, Profile};
+use nutsh_prism::{CertificateReason, PrismError, Profile, Scheme};
 
 use crate::ConnArgs;
 
@@ -34,6 +34,7 @@ pub(crate) fn target(conn: &ConnArgs, config_path: &Path) -> anyhow::Result<Targ
             verify_tls: !conn.insecure,
             ca_bundle: conn.ca_bundle.clone(),
             plain_http: conn.plain_http,
+            scheme: nutsh_prism::Scheme::Basic,
         };
         guard_plain_http(&profile)?;
         return Ok(Target {
@@ -56,11 +57,12 @@ pub(crate) fn target(conn: &ConnArgs, config_path: &Path) -> anyhow::Result<Targ
         verify_tls: !conn.insecure && ctx.verify_tls,
         ca_bundle: conn.ca_bundle.clone().or_else(|| ctx.ca_bundle.clone()),
         plain_http: conn.plain_http,
+        scheme: scheme_of(ctx.auth),
     };
     guard_plain_http(&profile)?;
     // Keyed off the *effective* account: `-u other` must look up other's own password rather
     // than send the context user's password under a different name.
-    let secret_key = nutsh_config::secret_key(&profile.username, &profile.host, profile.port);
+    let secret_key = store_key(&profile);
     Ok(Target {
         profile,
         context: Some(name.to_string()),
@@ -68,6 +70,57 @@ pub(crate) fn target(conn: &ConnArgs, config_path: &Path) -> anyhow::Result<Targ
         readonly: ctx.readonly,
         secret_key: Some(secret_key),
     })
+}
+
+/// How a context's stored secret is presented.
+pub(crate) fn scheme_of(auth: nutsh_config::Auth) -> Scheme {
+    match auth {
+        nutsh_config::Auth::Password => Scheme::Basic,
+        nutsh_config::Auth::ApiKey => Scheme::ApiKey,
+    }
+}
+
+/// The account a profile's secret is stored under: the *effective* account, and its scheme.
+pub(crate) fn store_key(profile: &Profile) -> String {
+    let auth = match profile.scheme {
+        Scheme::Basic => nutsh_config::Auth::Password,
+        Scheme::ApiKey => nutsh_config::Auth::ApiKey,
+    };
+    nutsh_config::secret_key_for(auth, &profile.username, &profile.host, profile.port)
+}
+
+/// What a secret is called when a person is asked for it or told about it.
+pub(crate) fn secret_word(scheme: Scheme) -> &'static str {
+    match scheme {
+        Scheme::Basic => "password",
+        Scheme::ApiKey => "API key",
+    }
+}
+
+/// The variable that carries a secret of this scheme.
+pub(crate) fn env_name(scheme: Scheme) -> &'static str {
+    match scheme {
+        Scheme::Basic => "NUTSH_PASSWORD",
+        Scheme::ApiKey => "NUTSH_API_KEY",
+    }
+}
+
+/// The secrets the environment carried, already scrubbed from it. Two variables rather than
+/// one, so that a password can never go out in the header that carries a key, nor a key as a
+/// password: each is only ever handed to a target of its own scheme. No `Debug`.
+#[derive(Clone, Default)]
+pub(crate) struct FromEnv {
+    pub(crate) password: Option<String>,
+    pub(crate) api_key: Option<String>,
+}
+
+impl FromEnv {
+    pub(crate) fn for_scheme(&self, scheme: Scheme) -> Option<String> {
+        match scheme {
+            Scheme::Basic => self.password.clone(),
+            Scheme::ApiKey => self.api_key.clone(),
+        }
+    }
 }
 
 pub(crate) fn guard_plain_http(profile: &Profile) -> anyhow::Result<()> {
@@ -141,7 +194,9 @@ pub(crate) fn password(
         }
         match &target.context {
             Some(c) => bail!(
-                "no stored password for context {c} and stdin is not a terminal; run `nutsh ctx login {c}` or set NUTSH_PASSWORD"
+                "no stored {} for context {c} and stdin is not a terminal; run `nutsh ctx login {c}` or set {}",
+                secret_word(target.profile.scheme),
+                env_name(target.profile.scheme)
             ),
             None => bail!("no password: set NUTSH_PASSWORD or run interactively"),
         }
@@ -149,14 +204,19 @@ pub(crate) fn password(
     if let Some(e) = &stored.error {
         eprintln!("warning: {e}");
     }
-    prompt_password(&target.profile.username, &target.profile.host)
+    prompt_password(&target.profile)
 }
 
 /// The program's one hidden prompt. Callers test for a terminal themselves, so that the
 /// "there is nobody to ask" message can say what they were trying to do.
-pub(crate) fn prompt_password(username: &str, host: &str) -> anyhow::Result<String> {
+pub(crate) fn prompt_password(profile: &Profile) -> anyhow::Result<String> {
+    let what = match profile.scheme {
+        Scheme::Basic => "Password",
+        Scheme::ApiKey => "API key",
+    };
     Ok(rpassword::prompt_password(format!(
-        "Password for {username}@{host}: "
+        "{what} for {}@{}: ",
+        profile.username, profile.host
     ))?)
 }
 

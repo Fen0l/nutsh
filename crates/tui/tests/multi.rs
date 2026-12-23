@@ -6,15 +6,18 @@ mod common;
 
 use futures::future::BoxFuture;
 use nutsh_core::contexts::{ConnectRequest, Connected, ContextRow, Contexts};
+use nutsh_core::journal::JournalOutcome;
 use nutsh_core::session::Scope;
 use nutsh_mockpc::MockPc;
 use nutsh_prism::Profile;
-use nutsh_tui::app::Mode;
+use nutsh_tui::app::{Config, Mode};
 use nutsh_tui::{App, Key};
 
-/// Two named contexts, each a mock, connected with the stored password.
+/// Two named contexts, each a mock, connected with the stored password. A name in `readonly`
+/// connects as a read-only context.
 struct TwoPcs {
     rows: Vec<(String, Profile)>,
+    readonly: Vec<String>,
 }
 
 impl Contexts for TwoPcs {
@@ -45,6 +48,7 @@ impl Contexts for TwoPcs {
             .iter()
             .find(|(n, _)| *n == name)
             .map(|(_, p)| p.clone());
+        let readonly = self.readonly.contains(&name);
         Box::pin(async move {
             let profile = profile.ok_or_else(|| anyhow::anyhow!("no context named {name}"))?;
             let session = nutsh_core::session::connect(
@@ -52,6 +56,7 @@ impl Contexts for TwoPcs {
                 "secret",
                 Scope {
                     context: Some(name),
+                    readonly,
                     ..Scope::default()
                 },
                 None,
@@ -72,6 +77,12 @@ impl Contexts for TwoPcs {
 
 /// An app on `lab`'s VM table, with `dr` one `:ctx lab dr` away.
 async fn lab_with_dr(lab: &MockPc, dr: &MockPc) -> App {
+    lab_with(lab, dr, common::config(), &[]).await
+}
+
+/// [`lab_with_dr`] under `config`'s guardrails, with every context named in `readonly`
+/// joining read-only.
+async fn lab_with(lab: &MockPc, dr: &MockPc, config: Config, readonly: &[&str]) -> App {
     let session = nutsh_core::session::connect(
         &common::profile(lab),
         "secret",
@@ -88,8 +99,9 @@ async fn lab_with_dr(lab: &MockPc, dr: &MockPc) -> App {
             ("lab".to_string(), common::profile(lab)),
             ("dr".to_string(), common::profile(dr)),
         ],
+        readonly: readonly.iter().map(|n| (*n).to_string()).collect(),
     };
-    let mut app = App::open(session, Box::new(contexts), "vm", common::config()).unwrap();
+    let mut app = App::open(session, Box::new(contexts), "vm", config).unwrap();
     common::settle(&mut app).await;
     common::settle_names(&mut app).await;
     common::settle_stats(&mut app).await;
@@ -454,4 +466,348 @@ async fn drilling_into_a_peer_row_lists_its_children_from_that_prism_central() {
             .contains("Virtual Machines [6]"),
         "back on the merged table"
     );
+}
+
+/// The journal as `(context, name, action)` of every entry `outcome` picks.
+fn journalled(
+    app: &App,
+    outcome: impl Fn(&JournalOutcome) -> bool,
+) -> Vec<(String, String, &'static str)> {
+    app.journal_for_test()
+        .into_iter()
+        .filter(|e| outcome(&e.outcome))
+        .map(|e| (e.context, e.name, e.action))
+        .collect()
+}
+
+fn started(o: &JournalOutcome) -> bool {
+    !matches!(o, JournalOutcome::Denied(_))
+}
+
+fn denied(o: &JournalOutcome) -> bool {
+    matches!(o, JournalOutcome::Denied(_))
+}
+
+fn type_str(app: &mut App, text: &str) {
+    for c in text.chars() {
+        app.handle(Key::Char(c));
+    }
+}
+
+/// The cursor on dr's `web-01`, the fourth row of the merged table.
+fn onto_drs_web_01(app: &mut App) {
+    for _ in 0..3 {
+        app.handle(Key::Char('j'));
+    }
+    assert_eq!(
+        app.selected_ext_id().as_deref(),
+        Some("dr\t3d0c4a2e-1b8f-4c1a-9e2f-000000000001")
+    );
+}
+
+/// An action runs on the marks, so the marks are what it is judged by. A row marked on a
+/// read-only context refuses the action wherever the cursor has gone since, and the journal
+/// says so under that context.
+#[tokio::test]
+async fn a_mark_on_a_read_only_peer_refuses_the_action_wherever_the_cursor_is() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let mut app = lab_with(&lab, &dr, common::config(), &["dr"]).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char(' '));
+    for _ in 0..4 {
+        app.handle(Key::Char('k'));
+    }
+    assert_eq!(
+        app.selected_ext_id().as_deref(),
+        Some("3d0c4a2e-1b8f-4c1a-9e2f-000000000001"),
+        "the cursor is on lab's row, which is writable"
+    );
+    assert_eq!(app.marks().len(), 1);
+
+    app.handle(Key::Char('p'));
+    assert_eq!(app.status.as_deref(), Some("read-only session"));
+    assert_eq!(journalled(&app, started), [], "nothing was planned for dr");
+    assert_eq!(
+        journalled(&app, denied),
+        [("dr".to_string(), "web-01".to_string(), "power-on")]
+    );
+    assert_eq!(app.marks().len(), 1, "a refusal keeps the selection");
+}
+
+/// Marks across two contexts are judged context by context, and one refusal refuses the lot:
+/// a rule that denies on dr is not answered by the cursor sitting on lab, and no half of the
+/// bulk goes out.
+#[tokio::test]
+async fn one_refusing_context_among_the_marks_refuses_the_whole_action() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let config = common::config_with_guardrails(
+        "[[guardrails]]\ncontexts = [\"dr\"]\ndeny = true\nreason = \"dr is hands off\"\n",
+    );
+    let mut app = lab_with(&lab, &dr, config, &[]).await;
+    join_dr(&mut app).await;
+    app.handle(Key::Char(' ')); // lab's web-01
+    for _ in 0..2 {
+        app.handle(Key::Char('j'));
+    }
+    app.handle(Key::Char(' ')); // dr's web-01
+    for _ in 0..4 {
+        app.handle(Key::Char('k'));
+    }
+    assert_eq!(app.marks().len(), 2);
+
+    app.handle(Key::Char('p'));
+    assert_eq!(
+        app.status.as_deref(),
+        Some("dr: denied: dr is hands off"),
+        "with rows of two contexts the refusal names the one that refused"
+    );
+    assert_eq!(
+        journalled(&app, started),
+        [],
+        "lab's half did not go either"
+    );
+    assert_eq!(
+        journalled(&app, denied),
+        [
+            ("lab".to_string(), "web-01".to_string(), "power-on"),
+            ("dr".to_string(), "web-01".to_string(), "power-on"),
+        ]
+    );
+}
+
+/// The confirm a rule asks for is the row's context's, not the session's: `contexts = ["dr"]`
+/// raises the floor on dr's rows and leaves lab's alone.
+#[tokio::test]
+async fn a_confirm_rule_for_a_peer_context_is_asked_on_its_rows() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let config = common::config_with_guardrails(
+        "[[guardrails]]\ncontexts = [\"dr\"]\nactions = [\"power-on\"]\nconfirm = \"yes\"\n",
+    );
+    let mut app = lab_with(&lab, &dr, config, &[]).await;
+    join_dr(&mut app).await;
+
+    app.handle(Key::Char('p'));
+    assert_eq!(app.mode, Mode::Table, "lab's row runs without asking");
+    common::settle_acted(&mut app).await;
+    assert_eq!(lab.requests_to("/$actions/power-on").len(), 1);
+
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char('p'));
+    assert_eq!(app.mode, Mode::Confirm, "dr's row asks: {:?}", app.status);
+    let frame = app.snapshot(120, 24).unwrap();
+    assert!(frame.contains("web-01 on dr? [y/N]"), "{frame}");
+    assert_eq!(
+        journalled(&app, started),
+        [("lab".to_string(), "web-01".to_string(), "power-on")],
+        "nothing is planned for dr before the answer"
+    );
+}
+
+/// A rule that denies on the session's context says nothing about a peer's row. The action
+/// goes on to its confirm and runs there.
+#[tokio::test]
+async fn a_rule_denying_on_the_session_does_not_swallow_an_action_on_a_peer_row() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let config = common::config_with_guardrails(
+        "[[guardrails]]\ncontexts = [\"lab\"]\nactions = [\"power-off\"]\ndeny = true\n",
+    );
+    let mut app = lab_with(&lab, &dr, config, &[]).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char('P'));
+    assert_eq!(app.mode, Mode::Confirm, "{:?}", app.status);
+    app.handle(Key::Char('y'));
+    common::settle_acted(&mut app).await;
+    assert_eq!(dr.requests_to("/$actions/power-off").len(), 1, "dr got it");
+    assert_eq!(lab.requests_to("/$actions/power-off").len(), 0);
+}
+
+/// The refusal is asked once more at the send, of each row's own context: what was allowed
+/// when the confirm opened and is refused by the time it is answered is not sent.
+#[tokio::test]
+async fn a_peer_that_turns_read_only_under_the_confirm_is_not_sent_to() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let mut app = lab_with_dr(&lab, &dr).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char('P'));
+    assert_eq!(app.mode, Mode::Confirm);
+    app.live.as_mut().unwrap().peers[0].session.readonly = true;
+    app.handle(Key::Char('y'));
+    assert_eq!(app.mode, Mode::Table);
+    assert_eq!(app.status.as_deref(), Some("read-only session"));
+    assert_eq!(journalled(&app, started), [], "nothing was planned");
+    assert_eq!(
+        journalled(&app, denied),
+        [("dr".to_string(), "web-01".to_string(), "power-off")]
+    );
+}
+
+/// A refusal on a row of a joined context is journalled under that context: it is that Prism
+/// Central the attempt was for.
+#[tokio::test]
+async fn a_refusal_on_a_peer_row_is_journalled_under_that_context() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let mut app = lab_with(&lab, &dr, common::config(), &["dr"]).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char('p'));
+    assert_eq!(app.status.as_deref(), Some("read-only session"));
+    assert_eq!(
+        journalled(&app, denied),
+        [("dr".to_string(), "web-01".to_string(), "power-on")]
+    );
+    command(&mut app, "journal");
+    let frame = app.snapshot(120, 24).unwrap();
+    assert!(
+        frame
+            .lines()
+            .any(|l| l.contains("power-on") && l.contains("dr") && l.contains("read-only")),
+        "{frame}"
+    );
+}
+
+/// An action with a form on a row of a joined context: the form is checked against that row,
+/// and the body goes to that Prism Central.
+#[tokio::test]
+async fn a_form_action_on_a_peer_row_goes_to_that_prism_central() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let mut app = lab_with_dr(&lab, &dr).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char('C'));
+    assert_eq!(app.mode, Mode::Fields, "clone asks for a body");
+    type_str(&mut app, "web-01-copy");
+    app.handle(Key::Enter);
+    let error = app.form.as_ref().and_then(|f| f.error.clone());
+    assert_eq!(error, None, "the form was accepted");
+    assert_eq!(app.mode, Mode::Table, "nothing asks for a confirm here");
+    common::settle_acted(&mut app).await;
+    let sent = dr.requests_to("/$actions/clone");
+    assert_eq!(sent.len(), 1, "dr got it");
+    assert!(
+        sent[0]
+            .path
+            .contains("/vms/3d0c4a2e-1b8f-4c1a-9e2f-000000000001/"),
+        "for the row it was started on: {}",
+        sent[0].path
+    );
+    assert_eq!(sent[0].body.as_ref().unwrap()["name"], "web-01-copy");
+    assert_eq!(lab.requests_to("/$actions/clone").len(), 0, "lab did not");
+}
+
+/// The action keeps the table and the rows it was started on, and every later step is judged
+/// by those. A table that reorders under an open form moves the cursor onto another row, and
+/// that row's context has no say in an action that was never about it.
+#[tokio::test]
+async fn an_action_is_judged_by_the_row_it_was_started_on_not_the_cursor() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let config = common::config_with_guardrails(
+        "[[guardrails]]\ncontexts = [\"lab\"]\nactions = [\"clone\"]\ndeny = true\n",
+    );
+    let mut app = lab_with(&lab, &dr, config, &[]).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Char('C'));
+    assert_eq!(app.mode, Mode::Fields, "{:?}", app.status);
+    // What a poll that reordered the rows would leave: the cursor's index on lab's row.
+    app.live.as_mut().unwrap().table_mut().unwrap().selected = 0;
+    type_str(&mut app, "web-01-copy");
+    app.handle(Key::Enter);
+    assert_ne!(
+        app.status.as_deref(),
+        Some("denied by a guardrail"),
+        "lab's rule is not dr's"
+    );
+    assert_eq!(app.mode, Mode::Table, "nothing asks for a confirm here");
+    common::settle_acted(&mut app).await;
+    assert_eq!(dr.requests_to("/$actions/clone").len(), 1, "dr got it");
+    assert_eq!(lab.requests_to("/$actions/clone").len(), 0);
+}
+
+/// A table drilled into from a peer's row is that peer's all the way down: its rows carry bare
+/// ids, and it is the view's context that says whose they are. An action there is confirmed,
+/// sent and journalled against that Prism Central, though lab holds a disk with the same id.
+#[tokio::test]
+async fn an_action_in_a_table_drilled_from_a_peer_row_goes_to_that_prism_central() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let mut app = lab_with_dr(&lab, &dr).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Enter);
+    type_str(&mut app, "disk");
+    app.handle(Key::Enter);
+    assert_eq!(app.view().unwrap().key.context.as_deref(), Some("dr"));
+    common::settle(&mut app).await;
+    let disk = app.selected_ext_id().expect("dr's web-01 has a disk");
+    assert!(!disk.contains('\t'), "a child row's id is bare: {disk}");
+
+    // The confirm names the Prism Central the row is on.
+    app.handle(Key::Char('a'));
+    type_str(&mut app, "delete");
+    app.handle(Key::Enter);
+    assert_eq!(app.mode, Mode::Confirm, "{:?}", app.status);
+    let frame = app.snapshot(120, 24).unwrap();
+    assert!(frame.contains(" on dr"), "{frame}");
+    app.handle(Key::Esc);
+
+    app.handle(Key::Char('a'));
+    type_str(&mut app, "enable-hydration");
+    app.handle(Key::Enter);
+    assert_eq!(app.mode, Mode::Table, "{:?}", app.status);
+    let attempts = app.journal_for_test();
+    assert_eq!(attempts.len(), 1, "{attempts:?}");
+    assert_eq!(attempts[0].context, "dr");
+    assert_eq!(attempts[0].action, "enable-hydration");
+    common::settle_acted(&mut app).await;
+    let mutating = |pc: &MockPc| {
+        pc.requests()
+            .into_iter()
+            .filter(|r| r.method != "GET" && r.path.contains("/disks/"))
+            .count()
+    };
+    assert_eq!(mutating(&dr), 1, "dr got it");
+    assert_eq!(mutating(&lab), 0, "lab did not");
+}
+
+/// A view drilled into from a peer's row outlives the peer, with the rows it had. An action
+/// there has no Prism Central left to go to, and the session's own is not a substitute: it
+/// holds a disk with the same id.
+#[tokio::test]
+async fn an_action_on_a_row_of_a_dropped_peer_is_refused_not_sent_to_the_session() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder().start().await;
+    let mut app = lab_with_dr(&lab, &dr).await;
+    join_dr(&mut app).await;
+    onto_drs_web_01(&mut app);
+    app.handle(Key::Enter);
+    type_str(&mut app, "disk");
+    app.handle(Key::Enter);
+    common::settle(&mut app).await;
+    command(&mut app, "ctx lab");
+    assert!(app.peers_for_test().is_empty());
+    assert_eq!(
+        app.view().unwrap().key.context.as_deref(),
+        Some("dr"),
+        "the view is still dr's"
+    );
+    assert!(app.selected_ext_id().is_some(), "and still has its rows");
+
+    app.handle(Key::Char('a'));
+    type_str(&mut app, "enable-hydration");
+    app.handle(Key::Enter);
+    assert_eq!(app.status.as_deref(), Some("dr is no longer joined"));
+    assert_eq!(journalled(&app, started), [], "nothing was planned");
+    assert_eq!(journalled(&app, denied).len(), 1);
+    assert_eq!(journalled(&app, denied)[0].0, "dr");
 }

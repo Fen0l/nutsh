@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use nutsh_catalog::{Action, Field, FieldType, Kind};
+use nutsh_catalog::{Action, ConfirmKind, Field, FieldType, Kind};
 use nutsh_prism::{ActionResult, Client, Entity, PrismError, TaskRef};
 use serde_json::{Map, Value};
 
@@ -185,10 +185,6 @@ pub struct Policy<'a> {
 
 /// Why this action cannot run on this row, or `None` when it can. The one place the reasons are
 /// composed, so the menu, a direct key and `:can-i` can never disagree.
-///
-/// Read-only comes first because it is the strongest and cheapest; availability and parents come
-/// before the guardrails because a rule about an action this session cannot reach at all is
-/// noise. `count` is the mark count, so the bulk cap is answered by the same call.
 pub fn reason(
     policy: Policy<'_>,
     kind: &'static Kind,
@@ -197,14 +193,33 @@ pub fn reason(
     entity: Option<&Entity>,
     count: usize,
 ) -> Option<String> {
+    judge(policy, kind, action, table_parents, entity, count).err()
+}
+
+/// Whether this action may run on this row, in one answer: the confirm it must pass first, or
+/// the reason it is refused. [`reason`] is the `Err` half, so the string a greyed row shows and
+/// the strength of the dialog an allowed one opens come from one verdict on one session, and a
+/// caller cannot ask the two questions of two different contexts.
+///
+/// Read-only comes first because it is the strongest and cheapest; availability and parents come
+/// before the guardrails because a rule about an action this session cannot reach at all is
+/// noise. `count` is the mark count, so the bulk cap is answered by the same call.
+pub fn judge(
+    policy: Policy<'_>,
+    kind: &'static Kind,
+    action: &'static Action,
+    table_parents: &[String],
+    entity: Option<&Entity>,
+    count: usize,
+) -> Result<ConfirmKind, String> {
     if policy.session.readonly || policy.guardrails.readonly {
-        return Some(READ_ONLY.to_string());
+        return Err(READ_ONLY.to_string());
     }
     let target = kind.action_target();
     // The rule lives on `Availability` itself, so a greyed menu row, a greyed palette row and
     // a refused action cannot drift apart into three spellings of one refusal.
     if let Some(reason) = policy.session.client.availability(target).reason() {
-        return Some(reason);
+        return Err(reason);
     }
     // A task that says it is not cancelable would be answered 400, and the row already says so.
     // The refusal lives here rather than at the key, so the menu greys the row with it, `:can-i`
@@ -212,7 +227,7 @@ pub fn reason(
     // kind, not on the action's name alone: a `cancel` on some later kind must not be refused
     // by a field that kind does not carry.
     if kind.id == TASK_KIND && action.name == "cancel" && !cancelable(entity) {
-        return Some(NOT_CANCELABLE.to_string());
+        return Err(NOT_CANCELABLE.to_string());
     }
     let supplied = table_parents.len()
         + kind
@@ -227,10 +242,10 @@ pub fn reason(
             })
             .count();
     if supplied != action.parents_needed() {
-        return Some(NO_PARENT.to_string());
+        return Err(NO_PARENT.to_string());
     }
     if action.needs_body && action.form.is_empty() && action.body.is_none() {
-        return Some("needs a request body this catalog cannot describe".to_string());
+        return Err("needs a request body this catalog cannot describe".to_string());
     }
     let context = policy.session.context.as_deref().unwrap_or("(env)");
     match policy
@@ -239,15 +254,16 @@ pub fn reason(
     {
         // Rule 1 above already answered this one; the arm exists because a `Verdict` is a
         // value, not a promise about the order its producer was called in.
-        Verdict::ReadOnly => Some(READ_ONLY.to_string()),
+        Verdict::ReadOnly => Err(READ_ONLY.to_string()),
         // A rule that gives no `reason` still has to say something.
-        Verdict::Deny(None) => Some("denied by a guardrail".to_string()),
-        Verdict::Deny(Some(reason)) => Some(format!("denied: {reason}")),
-        Verdict::NotPermitted(roles) => Some(format!("not permitted: needs {}", roles.join(", "))),
-        Verdict::TooMany { max } => Some(format!(
+        Verdict::Deny(None) => Err("denied by a guardrail".to_string()),
+        Verdict::Deny(Some(reason)) => Err(format!("denied: {reason}")),
+        Verdict::NotPermitted(roles) => Err(format!("not permitted: needs {}", roles.join(", "))),
+        Verdict::TooMany { max } => Err(format!(
             "{count} marked, this guardrail allows {max} at a time"
         )),
-        Verdict::Confirm(_) | Verdict::Allow => None,
+        Verdict::Confirm(strength) => Ok(strength),
+        Verdict::Allow => Ok(ConfirmKind::None),
     }
 }
 

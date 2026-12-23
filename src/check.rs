@@ -10,7 +10,7 @@ use crate::session;
 
 pub(crate) fn run(
     conn: &ConnArgs,
-    from_env: Option<String>,
+    from_env: session::FromEnv,
     peers: &[String],
 ) -> anyhow::Result<i32> {
     let rt = crate::runtime()?;
@@ -24,7 +24,16 @@ pub(crate) fn run(
     }));
     for (i, conn) in targets.iter().enumerate() {
         let target = session::target(conn, &nutsh_config::config_path())?;
-        let password = session::password(&target, from_env.clone(), &Secrets::default_stores())?;
+        // The environment's secret is the session's alone. A peer is another Prism Central and
+        // another account, and is read from the store like any context nobody named a secret
+        // for: handing it this one would disclose it to a host it was never meant for, and
+        // cost that account a failed authentication.
+        let named = if i == 0 {
+            from_env.for_scheme(target.profile.scheme)
+        } else {
+            None
+        };
+        let password = session::password(&target, named, &Secrets::default_stores())?;
         let code = rt.block_on(async {
             let session = session::connect(target, &password, None).await?;
             let mut out = std::io::stdout().lock();

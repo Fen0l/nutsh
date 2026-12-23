@@ -333,6 +333,14 @@ async fn check_with_two_contexts_prints_a_table_for_each() {
     )
     .unwrap();
     let state = dir.path().to_path_buf();
+    // The environment names the session's password and nobody else's: dr reads its own.
+    let secrets = state.join("nutsh").join("secrets");
+    std::fs::create_dir_all(&secrets).unwrap();
+    std::fs::write(
+        secrets.join(format!("admin@{}_{}", dr.host(), dr.port())),
+        "secret",
+    )
+    .unwrap();
     let out = tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_nutsh"))
             .args(["--check", "--plain-http", "-c", "lab,dr"])
@@ -360,5 +368,57 @@ async fn check_with_two_contexts_prints_a_table_for_each() {
         out.status.code(),
         Some(2),
         "dr is missing a namespace, so the run says so: {stdout}"
+    );
+}
+
+/// `NUTSH_PASSWORD` is the session's password. A second context named beside it is another
+/// Prism Central and another account: it is read from the store, and the session's password
+/// is never presented to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_environment_password_is_not_presented_to_a_second_context() {
+    let lab = MockPc::builder().start().await;
+    let dr = MockPc::builder()
+        .credentials("admin", "another")
+        .start()
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[contexts.lab]\nhost = \"{}\"\nport = {}\nusername = \"admin\"\n\n[contexts.dr]\nhost = \"{}\"\nport = {}\nusername = \"admin\"\n",
+            lab.host(),
+            lab.port(),
+            dr.host(),
+            dr.port()
+        ),
+    )
+    .unwrap();
+    let state = dir.path().to_path_buf();
+    let out = tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_nutsh"))
+            .args(["--check", "--plain-http", "-c", "lab,dr"])
+            .env("NUTSH_CONFIG", &config)
+            .env("XDG_STATE_HOME", &state)
+            .env("NUTSH_KEYRING", "0")
+            .env("NUTSH_PASSWORD", "secret")
+            .env_remove("NUTSH_HOST")
+            .env_remove("NUTSH_CONTEXT")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("run nutsh")
+    })
+    .await
+    .expect("join");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stderr}");
+    assert!(
+        stderr.contains("no stored password for context dr"),
+        "{stderr}"
+    );
+    assert!(
+        dr.requests().is_empty(),
+        "dr was sent {} request(s) carrying lab's password",
+        dr.requests().len()
     );
 }

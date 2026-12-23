@@ -10,6 +10,7 @@ fn profile(pc: &MockPc) -> Profile {
         verify_tls: true,
         ca_bundle: None,
         plain_http: true,
+        scheme: nutsh_prism::Scheme::Basic,
     }
 }
 
@@ -388,6 +389,7 @@ async fn a_dead_host_fails_once_and_quickly() {
         verify_tls: true,
         ca_bundle: None,
         plain_http: true,
+        scheme: nutsh_prism::Scheme::Basic,
     };
     let c = Client::connect(&profile, "secret").unwrap();
     let started = std::time::Instant::now();
