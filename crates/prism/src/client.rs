@@ -34,7 +34,7 @@ use crate::limits::{Advertised, MAX_RETRY_AFTER};
 
 use crate::metrics::Metrics;
 
-use crate::profile::Profile;
+use crate::profile::{Profile, Scheme};
 
 use crate::valve::Valve;
 
@@ -212,7 +212,7 @@ pub struct Client {
     host: String,
     username: String,
     // Never derive Debug on Client: this field must not appear in logs or error text.
-    password: String,
+    credential: Credential,
     /// Per namespace, the version negotiation settled on, or the pins a restore adopted. Behind an
     /// `RwLock` because `adopt_pins`, the lazy repair and the `$select` give-up write after the
     /// client is in an `Arc`. Never held across an await.
@@ -261,7 +261,20 @@ pub fn retry_after(headers: &HeaderMap) -> Duration {
     Duration::from_secs(secs).min(MAX_RETRY_AFTER)
 }
 impl Client {
-    pub fn connect(profile: &Profile, password: &str) -> Result<Client, PrismError> {
+    /// A client for `profile`, proving itself with `secret` the way `profile.scheme` says: a
+    /// password beside the username, or a service account's API key on its own.
+    pub fn connect(profile: &Profile, secret: &str) -> Result<Client, PrismError> {
+        let credential = match profile.scheme {
+            Scheme::Basic => Credential::Password(secret.to_string()),
+            Scheme::ApiKey => {
+                let mut value = header::HeaderValue::from_str(secret.trim()).map_err(|_| {
+                    PrismError::Transport("the API key is not a valid header value".into())
+                })?;
+                // So no `Debug` of a request or a header map can print it.
+                value.set_sensitive(true);
+                Credential::ApiKey(value)
+            }
+        };
         let mut builder = reqwest::Client::builder()
             .gzip(true)
             // Prism's `/api/*` has no legitimate redirect, and following one is how the session
@@ -298,7 +311,7 @@ impl Client {
             base: profile.base_url(),
             host: profile.host.clone(),
             username: profile.username.clone(),
-            password: password.to_string(),
+            credential,
             pins: std::sync::RwLock::new(HashMap::new()),
             statuses: std::sync::RwLock::new(Vec::new()),
             adopted: std::sync::RwLock::new(HashSet::new()),
@@ -554,6 +567,7 @@ mod tests {
             verify_tls: true,
             ca_bundle: None,
             plain_http: false,
+            scheme: Scheme::Basic,
         }
     }
 

@@ -40,6 +40,10 @@ pub(crate) enum CtxCommand {
         /// Allow mutations in this context; a new context is read-only without it
         #[arg(long)]
         write: bool,
+        /// What the stored secret is: the account's password, or a service account's API
+        /// key (then --username names the service account). A replaced context keeps its own.
+        #[arg(long, value_enum)]
+        auth: Option<AuthArg>,
         /// Replace an existing context, keeping its read-only setting unless a flag says otherwise
         #[arg(long)]
         force: bool,
@@ -63,6 +67,17 @@ pub(crate) enum CtxCommand {
     },
     /// Delete a context and its stored password
     Remove { name: String },
+    /// Create or revoke a service account's API key
+    Key {
+        #[command(subcommand)]
+        action: crate::ctx_key::KeyCommand,
+    },
+}
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy)]
+pub(crate) enum AuthArg {
+    Password,
+    ApiKey,
 }
 
 /// The `current_context` this file holds, when it names no context in it. The config crate
@@ -76,7 +91,8 @@ fn dangling(cfg: &nutsh_config::Config) -> Option<&str> {
 pub(crate) fn run(
     action: CtxCommand,
     conn: &ConnArgs,
-    from_env: Option<String>,
+    from_env: crate::session::FromEnv,
+    readonly: bool,
 ) -> anyhow::Result<i32> {
     let path = nutsh_config::config_path();
     let mut cfg = nutsh_config::load(&path)?;
@@ -93,6 +109,7 @@ pub(crate) fn run(
             ca_bundle,
             readonly,
             write,
+            auth,
             force,
         } => {
             anyhow::ensure!(valid_name(&name), ConfigError::InvalidName(name.clone()));
@@ -107,15 +124,38 @@ pub(crate) fn run(
                 (_, true) => false,
                 _ => cfg.contexts.get(&name).is_none_or(|c| c.readonly),
             };
+            let auth = match auth {
+                Some(AuthArg::Password) => nutsh_config::Auth::Password,
+                Some(AuthArg::ApiKey) => nutsh_config::Auth::ApiKey,
+                None => cfg.contexts.get(&name).map(|c| c.auth).unwrap_or_default(),
+            };
+            // The advice this program gives for a certificate is to re-add with `--force`,
+            // which must not cost the context what no flag here can set.
+            let skin = cfg.contexts.get(&name).and_then(|c| c.skin.clone());
+            // The key `ctx key create` made is still this context's while it is still the
+            // same service account's key on the same Prism Central.
+            let key_id = cfg
+                .contexts
+                .get(&name)
+                .filter(|c| {
+                    auth == nutsh_config::Auth::ApiKey
+                        && c.auth == auth
+                        && c.username == username
+                        && c.host == host
+                        && c.port == port
+                })
+                .and_then(|c| c.key_id.clone());
             let ctx = Context {
                 host,
                 port,
                 username,
+                auth,
+                key_id,
                 verify_tls: !insecure,
                 ca_bundle,
                 cluster,
                 readonly,
-                skin: None,
+                skin,
             };
             // `--force` onto a different account leaves the old password stored under a key
             // nothing will ever look up again. Drop it, once the new entry is safely on disk.
@@ -136,6 +176,13 @@ pub(crate) fn run(
         }
         CtxCommand::Login { name } => {
             return login(name, conn, &path, from_env, &secrets, &mut out);
+        }
+        CtxCommand::Key { action } => {
+            // `--readonly` is ignored by every other `ctx` command because none of them
+            // changes a Prism Central. These two do.
+            return crate::ctx_key::run(
+                action, conn, &from_env, &path, secrets, readonly, &mut out,
+            );
         }
         CtxCommand::Use { name } => {
             cfg.get(&name)?;
@@ -246,7 +293,7 @@ fn login(
     name: Option<String>,
     conn: &ConnArgs,
     config_path: &Path,
-    from_env: Option<String>,
+    from_env: crate::session::FromEnv,
     secrets: &Secrets,
     out: &mut impl Write,
 ) -> anyhow::Result<i32> {
@@ -266,14 +313,16 @@ fn login(
         .secret_key
         .clone()
         .expect("a context target always has a secret key");
-    let password = match from_env {
+    let what = crate::session::secret_word(profile.scheme);
+    let password = match from_env.for_scheme(profile.scheme) {
         Some(p) => p,
         None => {
             anyhow::ensure!(
                 std::io::stdin().is_terminal(),
-                "stdin is not a terminal; set NUTSH_PASSWORD to log in non-interactively"
+                "stdin is not a terminal; set {} to log in non-interactively",
+                crate::session::env_name(profile.scheme)
             );
-            crate::session::prompt_password(&profile.username, &profile.host)?
+            crate::session::prompt_password(profile)?
         }
     };
     let kind = nutsh_catalog::kind("clustermgmt.config.Cluster")
@@ -309,7 +358,7 @@ fn login(
         // No version of clustermgmt answered, so the password was never put to the PC. Saying
         // "rejected" here would be a lie, and storing it would be a guess.
         Ok(Verdict::Unserved(detail)) => bail!(
-            "cannot verify the password: clustermgmt on {} is unavailable ({})",
+            "cannot verify the {what}: clustermgmt on {} is unavailable ({})",
             profile.host,
             detail
         ),
@@ -318,10 +367,10 @@ fn login(
         // of `ctx login` entirely. `--check` reads a 403 the same way.
         Err(PrismError::Forbidden(_)) => writeln!(
             out,
-            "password accepted (cluster list not permitted for this account)"
+            "{what} accepted (cluster list not permitted for this account)"
         )?,
         Err(PrismError::Auth) => bail!(
-            "password for {}@{} rejected; nothing stored",
+            "{what} for {}@{} rejected; nothing stored",
             profile.username,
             profile.host
         ),
@@ -330,12 +379,12 @@ fn login(
     match secrets.set(&key, &password)? {
         "file" => writeln!(
             out,
-            "stored password for {name} in file {} (no keyring available)",
+            "stored {what} for {name} in file {} (no keyring available)",
             nutsh_config::FileStore::new(nutsh_config::secrets_dir())
                 .path_for(&key)
                 .display()
         )?,
-        backend => writeln!(out, "stored password for {name} in the {backend}")?,
+        backend => writeln!(out, "stored {what} for {name} in the {backend}")?,
     }
     Ok(0)
 }

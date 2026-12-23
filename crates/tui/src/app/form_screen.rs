@@ -31,11 +31,14 @@ impl App {
     /// `esc` on the form: the action goes with it, and so does the menu that chose it. A
     /// pending left behind would let the next `enter` confirm something nobody is looking at
     /// any more.
+    ///
+    /// Back to whatever the form was drawn over, as the menu and the confirm go: a detail pane
+    /// left open under `Mode::Table` takes no keys, so nothing would ever close it.
     pub(super) fn close_form(&mut self) {
         self.form = None;
         self.menu = None;
         self.pending = None;
-        self.mode = Mode::Table;
+        self.mode = self.acting_from();
     }
 
     /// `enter` on a `Reference` field: the rows of the kind it names. The store's rows are
@@ -152,10 +155,19 @@ impl App {
         // confirm dialog names. `None` is no session, or every row gone while the form sat
         // open, and either way there is nothing to substitute against.
         let checked = self.live.as_ref().and_then(|live| {
-            let view = live.table()?;
-            let table = live.store.table(&view.key);
             let pending = self.pending.as_ref()?;
-            let entity = pending.rows.iter().find_map(|(id, _)| table.rows.get(id))?;
+            // An action on the collection was started on no row, so none can have gone.
+            let stand_in;
+            let entity = if action.acts_on_a_row() {
+                pending
+                    .rows
+                    .iter()
+                    .find_map(|(id, _)| live.find_row(&pending.key, id))?
+                    .1
+            } else {
+                stand_in = super::actions::collection_stand_in(pending.key.kind);
+                &stand_in
+            };
             Some(nutsh_core::actions::build_body(
                 action.form,
                 &entered,

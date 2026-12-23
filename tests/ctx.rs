@@ -33,6 +33,7 @@ impl Env {
             .env_remove("NUTSH_USERNAME")
             .env_remove("NUTSH_PORT")
             .env_remove("NUTSH_PASSWORD")
+            .env_remove("NUTSH_API_KEY")
             .stdin(Stdio::null());
         cmd
     }
@@ -693,4 +694,498 @@ fn list_names_a_current_context_that_points_at_nothing() {
     let out = e.ok(&["ctx", "list"]);
     assert!(out.contains("* lab"), "{out}");
     assert!(!out.contains("names no context"), "{out}");
+}
+
+/// A context that may write, on the mock, with the admin's password already in the store.
+fn add_writer(e: &Env, pc: &MockPc, name: &str) {
+    let host = pc.host();
+    let port = pc.port().to_string();
+    e.ok(&[
+        "ctx",
+        "add",
+        name,
+        "--host",
+        &host,
+        "--port",
+        &port,
+        "--username",
+        "admin",
+        "--write",
+    ]);
+    let dir = e.state.join("nutsh").join("secrets");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("admin@{host}_{port}")), "secret").unwrap();
+}
+
+/// The whole life of a key: an account that may write creates it for a service account, the
+/// value goes to the secret store and nowhere else, the new context authenticates with it in
+/// its own header, and revoking it takes the context and the stored value with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_is_created_stored_used_and_revoked() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "admin");
+
+    let out = tokio::task::block_in_place(|| {
+        e.run(
+            &[
+                "--plain-http",
+                "ctx",
+                "key",
+                "create",
+                "svc",
+                "--from",
+                "admin",
+                "--service-account",
+                "svc-backup",
+            ],
+            None,
+        )
+    });
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    assert_eq!(out.status.code(), Some(0), "{stdout}\n{stderr}");
+
+    let stored = e.state.join("nutsh").join("secrets").join(format!(
+        "apikey_svc-backup@{}_{}",
+        pc.host(),
+        pc.port()
+    ));
+    let key = std::fs::read_to_string(&stored).expect("the key is in the secret store");
+    assert_eq!(key.len(), 32, "the value the Prism Central returned");
+    for place in [&stdout, &stderr, &e.config_text()] {
+        assert!(
+            !place.contains(&key),
+            "the key value was written out: {place}"
+        );
+    }
+    let created = pc
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST" && r.path.ends_with("/keys"))
+        .expect("one key was created");
+    assert_eq!(
+        created.body.as_ref().and_then(|b| b["name"].as_str()),
+        Some("nutsh-svc")
+    );
+
+    let shown = tokio::task::block_in_place(|| e.ok(&["ctx", "show", "svc"]));
+    assert!(shown.contains("auth = \"api-key\""), "{shown}");
+    assert!(shown.contains("username = \"svc-backup\""), "{shown}");
+    assert!(shown.contains("readonly = true"), "{shown}");
+
+    let before = pc.requests().len();
+    let out = tokio::task::block_in_place(|| {
+        e.run(&["--plain-http", "--check", "--context", "svc"], None)
+    });
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let run = &pc.requests()[before..];
+    assert_eq!(run[0].header("x-ntnx-api-key"), Some(key.as_str()));
+    assert!(
+        run.iter().all(|r| r.header("authorization").is_none()),
+        "a key context never sends Basic"
+    );
+
+    let out = tokio::task::block_in_place(|| {
+        e.run(
+            &[
+                "--plain-http",
+                "ctx",
+                "key",
+                "revoke",
+                "svc",
+                "--from",
+                "admin",
+            ],
+            None,
+        )
+    });
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        pc.requests()
+            .iter()
+            .any(|r| r.method == "POST" && r.path.ends_with("/$actions/revoke")),
+        "the key was revoked on the Prism Central"
+    );
+    assert!(!stored.exists(), "the stored key went with the context");
+    assert!(!e.config_text().contains("[contexts.svc]"));
+}
+
+/// Creating a key changes the Prism Central, so a context that may not write is refused
+/// before anything is sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_read_only_context_cannot_create_a_key() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_mock_context(&e, &pc, "admin", None);
+    let err = tokio::task::block_in_place(|| {
+        e.fails(
+            &[
+                "--plain-http",
+                "ctx",
+                "key",
+                "create",
+                "svc",
+                "--from",
+                "admin",
+                "--service-account",
+                "svc-backup",
+            ],
+            Some("secret"),
+        )
+    });
+    assert!(err.contains("read-only"), "{err}");
+    assert!(pc.requests().is_empty(), "nothing was sent");
+}
+
+/// Only a service account holds an API key. A person's account named by mistake gets no key
+/// and no context.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_is_only_created_for_a_service_account() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "admin");
+    let err = tokio::task::block_in_place(|| {
+        e.fails(
+            &[
+                "--plain-http",
+                "ctx",
+                "key",
+                "create",
+                "svc",
+                "--from",
+                "admin",
+                "--service-account",
+                "nutanix",
+            ],
+            None,
+        )
+    });
+    assert!(err.contains("not a service account"), "{err}");
+    assert!(pc.requests().iter().all(|r| r.method == "GET"));
+    assert!(!e.config_text().contains("[contexts.svc]"));
+}
+
+/// `--force` is what the certificate advice tells a user to run, so it must not turn a key
+/// context back into a password context, nor drop its skin.
+#[test]
+fn force_keeps_what_no_flag_sets() {
+    let e = Env::new();
+    e.ok(&[
+        "ctx",
+        "add",
+        "x",
+        "--host",
+        "pc.x",
+        "--username",
+        "svc",
+        "--auth",
+        "api-key",
+    ]);
+    let pinned = e
+        .config_text()
+        .replace("auth = \"api-key\"", "auth = \"api-key\"\nskin = \"mono\"");
+    std::fs::write(&e.config, pinned).unwrap();
+    e.ok(&[
+        "ctx",
+        "add",
+        "x",
+        "--host",
+        "pc.x",
+        "--username",
+        "svc",
+        "--insecure",
+        "--force",
+    ]);
+    let shown = e.ok(&["ctx", "show", "x"]);
+    assert!(shown.contains("auth = \"api-key\""), "{shown}");
+    assert!(shown.contains("skin = \"mono\""), "{shown}");
+}
+
+/// A key context logs in with a key: asked for by its own name, taken from its own variable,
+/// and a password in the environment is never sent in its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn login_on_a_key_context_takes_the_key_and_never_the_password() {
+    let pc = MockPc::builder()
+        .api_key("0123456789abcdef0123456789abcdef")
+        .start()
+        .await;
+    let e = Env::new();
+    let (host, port) = (pc.host(), pc.port().to_string());
+    e.ok(&[
+        "ctx",
+        "add",
+        "svc",
+        "--host",
+        &host,
+        "--port",
+        &port,
+        "--username",
+        "svc-backup",
+        "--auth",
+        "api-key",
+    ]);
+    // Only a password in the environment: there is no key to send, and nobody to ask.
+    let err = tokio::task::block_in_place(|| {
+        e.fails(&["--plain-http", "ctx", "login", "svc"], Some("secret"))
+    });
+    assert!(err.contains("NUTSH_API_KEY"), "{err}");
+    assert!(pc.requests().is_empty(), "the password went nowhere");
+
+    let out = tokio::task::block_in_place(|| {
+        e.cmd(&["--plain-http", "ctx", "login", "svc"])
+            .env("NUTSH_API_KEY", "0123456789abcdef0123456789abcdef")
+            .output()
+            .expect("run nutsh")
+    });
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("stored API key for svc"), "{stdout}");
+}
+
+/// The secret store keys a stored key on the service account and the Prism Central, so two
+/// contexts on one account would share one stored value. The second is refused, and so is
+/// replacing a context whose key would otherwise stay valid with nothing left to name it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_context_holds_the_key_of_one_service_account() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "admin");
+    let create = |name: &'static str, force: bool| {
+        let mut args = vec![
+            "--plain-http",
+            "ctx",
+            "key",
+            "create",
+            name,
+            "--from",
+            "admin",
+            "--service-account",
+            "svc-backup",
+        ];
+        if force {
+            args.push("--force");
+        }
+        tokio::task::block_in_place(|| e.run(&args, None))
+    };
+    assert_eq!(create("one", false).status.code(), Some(0));
+    let created = |pc: &MockPc| {
+        pc.requests()
+            .iter()
+            .filter(|r| r.method == "POST" && r.path.ends_with("/keys"))
+            .count()
+    };
+    assert_eq!(created(&pc), 1);
+
+    let second = create("two", false);
+    let err = String::from_utf8_lossy(&second.stderr).to_string();
+    assert_eq!(second.status.code(), Some(3), "{err}");
+    assert!(err.contains("context one already holds a key"), "{err}");
+
+    let replaced = create("one", true);
+    let err = String::from_utf8_lossy(&replaced.stderr).to_string();
+    assert_eq!(replaced.status.code(), Some(3), "{err}");
+    assert!(err.contains("revoke it first"), "{err}");
+    assert_eq!(created(&pc), 1, "no second key was made");
+}
+
+/// A rule that denies the action in the creating context stops it like read-only does,
+/// before anything is sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_guardrail_that_denies_stops_a_key_being_created() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "admin");
+    let ruled = format!(
+        "{}\n[[guardrails]]\ncontexts = [\"admin\"]\nkinds = [\"iam.authn.Key\"]\ndeny = true\nreason = \"keys are made in the console\"\n",
+        e.config_text()
+    );
+    std::fs::write(&e.config, ruled).unwrap();
+    let err = tokio::task::block_in_place(|| {
+        e.fails(
+            &[
+                "--plain-http",
+                "ctx",
+                "key",
+                "create",
+                "svc",
+                "--from",
+                "admin",
+                "--service-account",
+                "svc-backup",
+            ],
+            None,
+        )
+    });
+    assert!(err.contains("keys are made in the console"), "{err}");
+    assert!(pc.requests().is_empty(), "nothing was sent");
+}
+
+/// A key is stored apart from a password for the same account name. A key context that names
+/// a person's account neither overwrites that person's stored password nor is ever handed it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_and_a_password_for_one_account_name_are_stored_apart() {
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+    let pc = MockPc::builder().api_key(KEY).start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "home");
+    let (host, port) = (pc.host(), pc.port().to_string());
+    e.ok(&[
+        "ctx",
+        "add",
+        "ops",
+        "--host",
+        &host,
+        "--port",
+        &port,
+        "--username",
+        "admin",
+        "--auth",
+        "api-key",
+    ]);
+    let secrets = e.state.join("nutsh").join("secrets");
+    let password = secrets.join(format!("admin@{host}_{port}"));
+
+    // With only the password stored, the key context has nothing to send and says so.
+    let err = tokio::task::block_in_place(|| {
+        e.fails(&["--plain-http", "--check", "--context", "ops"], None)
+    });
+    assert!(err.contains("no stored API key"), "{err}");
+    assert!(
+        pc.requests().is_empty(),
+        "the password was not sent as a key"
+    );
+
+    let out = tokio::task::block_in_place(|| {
+        e.cmd(&["--plain-http", "ctx", "login", "ops"])
+            .env("NUTSH_API_KEY", KEY)
+            .output()
+            .expect("run nutsh")
+    });
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&password).unwrap(), "secret");
+    assert_eq!(
+        std::fs::read_to_string(secrets.join(format!("apikey_admin@{host}_{port}"))).unwrap(),
+        KEY
+    );
+}
+
+/// `--readonly` refuses every mutation, and making a key is one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_readonly_flag_stops_a_key_being_created() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "admin");
+    let err = tokio::task::block_in_place(|| {
+        e.fails(
+            &[
+                "--readonly",
+                "--plain-http",
+                "ctx",
+                "key",
+                "create",
+                "svc",
+                "--from",
+                "admin",
+                "--service-account",
+                "svc-backup",
+            ],
+            None,
+        )
+    });
+    assert!(err.contains("--readonly"), "{err}");
+    assert!(pc.requests().is_empty(), "nothing was sent");
+}
+
+/// Revoking names one key: the one this context was made with. A key context added by hand
+/// records none, and nothing is revoked on its behalf by name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn revoke_takes_the_recorded_key_and_no_other() {
+    let pc = MockPc::builder().start().await;
+    let e = Env::new();
+    add_writer(&e, &pc, "admin");
+    let run = |args: &[&str]| tokio::task::block_in_place(|| e.run(args, None));
+    let made = run(&[
+        "--plain-http",
+        "ctx",
+        "key",
+        "create",
+        "svc",
+        "--from",
+        "admin",
+        "--service-account",
+        "svc-backup",
+    ]);
+    assert_eq!(made.status.code(), Some(0));
+    assert!(e.config_text().contains("key_id = "), "{}", e.config_text());
+
+    // The same context with what `ctx key create` recorded taken away.
+    let recorded = e.config_text();
+    let bare: String = recorded
+        .lines()
+        .filter(|l| !l.starts_with("key_id"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(&e.config, bare).unwrap();
+    let refused = run(&[
+        "--plain-http",
+        "ctx",
+        "key",
+        "revoke",
+        "svc",
+        "--from",
+        "admin",
+    ]);
+    let err = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert_eq!(refused.status.code(), Some(3), "{err}");
+    assert!(err.contains("records no key"), "{err}");
+    assert!(
+        !pc.requests()
+            .iter()
+            .any(|r| r.path.ends_with("/$actions/revoke")),
+        "nothing was revoked by name"
+    );
+
+    std::fs::write(&e.config, recorded).unwrap();
+    let revoked = run(&[
+        "--plain-http",
+        "ctx",
+        "key",
+        "revoke",
+        "svc",
+        "--from",
+        "admin",
+    ]);
+    assert_eq!(
+        revoked.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&revoked.stderr)
+    );
+    let hits = pc
+        .requests()
+        .into_iter()
+        .filter(|r| r.path.ends_with("/$actions/revoke"))
+        .count();
+    assert_eq!(hits, 1, "one key, by its id");
 }

@@ -304,7 +304,25 @@ pub struct RuleSpec {
     pub max_bulk: Option<usize>,
 }
 
-/// One Prism Central plus an optional cluster scope. The password is never here.
+/// What the secret stored for a context is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Auth {
+    /// `username`'s password.
+    #[default]
+    Password,
+    /// A service account's API key; `username` names the service account.
+    ApiKey,
+}
+
+impl Auth {
+    pub fn is_password(&self) -> bool {
+        *self == Auth::Password
+    }
+}
+
+/// One Prism Central plus an optional cluster scope. The password is never here, and neither
+/// is an API key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Context {
@@ -312,6 +330,12 @@ pub struct Context {
     #[serde(default = "default_port", skip_serializing_if = "is_default_port")]
     pub port: u16,
     pub username: String,
+    #[serde(default, skip_serializing_if = "Auth::is_password")]
+    pub auth: Auth,
+    /// The ext id of the API key `ctx key create` made for this context: an identifier, not
+    /// the key. It is what lets a revoke name that one key and no other of the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub verify_tls: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -327,9 +351,9 @@ pub struct Context {
 }
 
 impl Context {
-    /// Account under which this context's password is stored.
+    /// Account under which this context's secret is stored.
     pub fn secret_key(&self) -> String {
-        secret_key(&self.username, &self.host, self.port)
+        secret_key_for(self.auth, &self.username, &self.host, self.port)
     }
 }
 
@@ -337,6 +361,16 @@ impl Context {
 /// a context's username or port must key off the effective values, not the stored ones.
 pub fn secret_key(username: &str, host: &str, port: u16) -> String {
     format!("{username}@{host}:{port}")
+}
+
+/// Account under which a secret of this kind is stored. A key is kept apart from a password
+/// for the same account name: a context that names a person's account and says `api-key`
+/// must neither overwrite that person's stored password nor be handed it to send as a key.
+pub fn secret_key_for(auth: Auth, username: &str, host: &str, port: u16) -> String {
+    match auth {
+        Auth::Password => secret_key(username, host, port),
+        Auth::ApiKey => format!("apikey:{username}@{host}:{port}"),
+    }
 }
 
 pub fn valid_name(name: &str) -> bool {
@@ -406,6 +440,8 @@ mod tests {
                 host: "h".into(),
                 port: 9440,
                 username: "u".into(),
+                auth: Default::default(),
+                key_id: None,
                 verify_tls: true,
                 ca_bundle: None,
                 cluster: None,
@@ -451,6 +487,8 @@ mod tests {
                 host: "h".into(),
                 port: 9440,
                 username: "u".into(),
+                auth: Default::default(),
+                key_id: None,
                 verify_tls: true,
                 ca_bundle: None,
                 cluster: None,
@@ -492,6 +530,8 @@ mod tests {
                 host: "h".into(),
                 port: 9440,
                 username: "u".into(),
+                auth: Default::default(),
+                key_id: None,
                 verify_tls: true,
                 ca_bundle: None,
                 cluster: None,
@@ -540,6 +580,8 @@ mod tests {
                 host: "h".into(),
                 port: 9440,
                 username: "u".into(),
+                auth: Default::default(),
+                key_id: None,
                 verify_tls: true,
                 ca_bundle: None,
                 cluster: None,
@@ -644,5 +686,26 @@ mod tests {
         // so a caller that wants to name the type must be able to reach it without knowing
         // which module it is declared in.
         assert!(crate::Nav::default().is_default());
+    }
+
+    #[test]
+    fn a_context_is_a_password_context_unless_it_says_api_key() {
+        let plain: Context =
+            toml::from_str("host = \"pc.example.com\"\nusername = \"admin\"\n").unwrap();
+        assert_eq!(plain.auth, Auth::Password);
+        assert!(
+            !toml::to_string(&plain).unwrap().contains("auth"),
+            "the default is not written, so an existing file does not change"
+        );
+        let key: Context = toml::from_str(
+            "host = \"pc.example.com\"\nusername = \"svc-nutsh\"\nauth = \"api-key\"\n",
+        )
+        .unwrap();
+        assert_eq!(key.auth, Auth::ApiKey);
+        assert!(
+            toml::to_string(&key)
+                .unwrap()
+                .contains("auth = \"api-key\"")
+        );
     }
 }

@@ -14,6 +14,7 @@ fn profile(pc: &MockPc) -> Profile {
         verify_tls: true,
         ca_bundle: None,
         plain_http: true,
+        scheme: nutsh_prism::Scheme::Basic,
     }
 }
 

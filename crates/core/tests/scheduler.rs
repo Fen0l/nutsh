@@ -832,6 +832,7 @@ async fn a_list_404_the_repaired_pin_answers_is_not_a_not_served() {
             verify_tls: true,
             ca_bundle: None,
             plain_http: true,
+            scheme: nutsh_prism::Scheme::Basic,
         },
         "secret",
     )

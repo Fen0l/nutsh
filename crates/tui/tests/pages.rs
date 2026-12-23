@@ -1236,3 +1236,71 @@ async fn an_unserved_source_is_said_not_silently_dropped() {
     );
     assert!(frame.contains("web-02"), "the others polled: {frame}");
 }
+
+/// A form action started from a page pane submits against the pane's row. The form, the
+/// confirm and the run all resolve the rows against the table the action was started on, and
+/// a page has no top table to fall back to.
+#[tokio::test]
+async fn a_form_action_on_a_page_pane_submits_against_the_panes_row() {
+    let pc = MockPc::builder().start().await;
+    let mut app = page_from_palette(&pc, "admin center").await;
+    assert!(app.page().is_some(), "the Admin Center page is open");
+    // The Users pane has the focus; the second row is the LDAP user.
+    app.handle(Key::Char('j'));
+    let user = app.selected_ext_id().expect("the pane has a second row");
+    app.handle(Key::Char('a'));
+    for c in "state".chars() {
+        app.handle(Key::Char(c));
+    }
+    app.handle(Key::Enter);
+    assert_eq!(app.mode, Mode::Fields, "change-state asks for a body");
+    app.handle(Key::Enter);
+    let error = app.form.as_ref().and_then(|f| f.error.clone());
+    assert_eq!(error, None, "the form was accepted");
+    assert_ne!(app.mode, Mode::Fields);
+    assert_eq!(app.mode, Mode::Table, "nothing asks for a confirm here");
+    common::settle_acted(&mut app).await;
+    let sent = pc.requests_to("/$actions/change-state");
+    assert_eq!(sent.len(), 1, "one request went out");
+    assert!(
+        sent[0].path.contains(&format!("/users/{user}/")),
+        "for the pane's row {user}: {}",
+        sent[0].path
+    );
+}
+
+/// A refusal on a page pane is journalled like one on a table: every path that could mutate
+/// writes an entry, and a page has no top table to name the kind from.
+#[tokio::test]
+async fn a_refusal_on_a_page_pane_is_journalled() {
+    let pc = MockPc::builder().start().await;
+    let session = common::session(&pc).await;
+    let config = common::config_with_guardrails(
+        "[[guardrails]]\nactions = [\"change-state\"]\ndeny = true\nreason = \"not from here\"\n",
+    );
+    let mut app = App::open(session, Box::new(common::NoContexts), "vm", config).unwrap();
+    common::settle(&mut app).await;
+    app.handle(Key::Char(':'));
+    for c in "admin center".chars() {
+        app.handle(Key::Char(c));
+    }
+    app.handle(Key::Enter);
+    common::settle_page(&mut app).await;
+    app.handle(Key::Char('j'));
+    app.handle(Key::Char('a'));
+    for c in "state".chars() {
+        app.handle(Key::Char(c));
+    }
+    app.handle(Key::Enter);
+    assert_eq!(app.status.as_deref(), Some("denied: not from here"));
+    app.handle(Key::Esc);
+    app.handle(Key::Char(':'));
+    for c in "journal".chars() {
+        app.handle(Key::Char(c));
+    }
+    app.handle(Key::Enter);
+    assert_eq!(app.mode, Mode::Journal);
+    let frame = app.snapshot(120, 14).unwrap();
+    assert!(frame.contains("change-state"), "{frame}");
+    assert!(frame.contains("denied: not from"), "{frame}");
+}

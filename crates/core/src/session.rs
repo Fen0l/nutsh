@@ -302,6 +302,7 @@ mod tests {
                 verify_tls: false,
                 ca_bundle: None,
                 plain_http: false,
+                scheme: nutsh_prism::Scheme::Basic,
             },
             password,
         )

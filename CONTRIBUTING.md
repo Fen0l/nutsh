@@ -143,6 +143,24 @@ with a lockout policy is a lockout. Each has a test pinning that it does not ret
 retry loop that can reach an authenticating request is not a resilience improvement here; it is
 an account lockout.
 
+**An API key is a credential on the same terms as a password.** A context with
+`auth = "api-key"` sends a service account's key in `X-ntnx-api-key` where a password context
+sends Basic, and every rule here about a credential applies to it unchanged: refused once and
+never again (`crates/prism/tests/auth.rs::a_refused_api_key_is_presented_exactly_once`), never
+in a log (`tests/log.rs::a_run_on_an_api_key_leaks_no_key`), never in the config file or
+`argv`. `NUTSH_PASSWORD` and `NUTSH_API_KEY` are separate variables so that neither secret can
+go out in the other's place, and each is the first context's alone.
+
+**At most two requests carry the credential at once.** A Prism Central that hands out no
+cookie leaves every request presenting it, and a credential that stops being accepted is then
+refused once per request already on the wire. The cap is one under the valve's, and it counts
+the request opening a session together with the ones that have none to ride, so the two
+cannot add up past it:
+`crates/prism/tests/auth.rs::without_a_session_a_refusal_costs_fewer_requests_than_the_valve_allows`,
+`crates/prism/tests/auth.rs::the_cap_holds_while_session_reuse_is_being_given_up`. A stored key
+is filed apart from a stored password for the same account name
+(`tests/ctx.rs::a_key_and_a_password_for_one_account_name_are_stored_apart`).
+
 **A 401 on a session is proven an expiry before a password goes out.** The same session is
 tried on a URL it has already been answered on; if that still answers, the 401 was that
 endpoint's verdict on the account (`PrismError::Denied`), no credential is presented and

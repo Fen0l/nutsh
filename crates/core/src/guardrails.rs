@@ -142,8 +142,10 @@ impl Default for Guardrails {
 }
 
 impl Guardrails {
-    /// The user's rules, then the built-ins, so a user rule always wins. An error names the
-    /// table by its position, so the value is found without grepping every rule for it.
+    /// The user's rules, then the built-ins, so a user rule is the first match where the first
+    /// match decides: the bulk cap. `confirm` is not decided that way - see `verdict`. An error
+    /// names the table by its position, so the value is found without grepping every rule
+    /// for it.
     pub fn from_config(readonly: bool, specs: &[RuleSpec]) -> Result<Guardrails, String> {
         let mut rules = specs
             .iter()
@@ -155,6 +157,7 @@ impl Guardrails {
     }
 
     /// In order: read-only, the first denying rule, can-i, the bulk cap, the confirm floor.
+    /// The floor is the strongest `confirm` among the matching rules and the action's own.
     /// can-i is answered before the bulk cap because "you may not do this at all" is more
     /// useful than "not to seven of them".
     pub fn verdict(
@@ -188,8 +191,12 @@ impl Guardrails {
         if count > max {
             return Verdict::TooMany { max };
         }
+        // The strongest of every matching rule, not the first: a rule may raise a floor and
+        // never lower it, and the user's rules are read before the built-in that makes
+        // `delete` ask for the name.
         let floor = matching()
-            .find_map(|r| r.confirm)
+            .filter_map(|r| r.confirm)
+            .max()
             .unwrap_or(ConfirmKind::None)
             .max(action.confirm);
         match floor {

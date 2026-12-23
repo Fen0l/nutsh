@@ -83,6 +83,7 @@ pub async fn record(args: RecordArgs) -> Result<()> {
         verify_tls: !args.insecure,
         ca_bundle: args.ca_bundle,
         plain_http: false,
+        scheme: nutsh_prism::Scheme::Basic,
     };
     let client = Client::connect(&profile, &args.password)?;
     // Fixtures are keyed by the catalog path; the request goes to whatever version the PC

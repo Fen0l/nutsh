@@ -45,7 +45,7 @@ enum Start {
 pub(crate) fn run(
     args: TuiArgs,
     conn: &ConnArgs,
-    from_env: Option<String>,
+    from_env: session::FromEnv,
     config_path: PathBuf,
     secrets: Secrets,
 ) -> anyhow::Result<i32> {
@@ -64,7 +64,7 @@ pub(crate) fn run(
 pub(crate) async fn run_on(
     args: TuiArgs,
     conn: &ConnArgs,
-    from_env: Option<String>,
+    from_env: session::FromEnv,
     config_path: PathBuf,
     secrets: Secrets,
 ) -> anyhow::Result<i32> {
@@ -129,7 +129,7 @@ pub(crate) async fn run_on(
     }
     nutsh_tui::theme::install(skin_name, &file.skin.colors, file.skin.background);
     let env_target = match (&conn.host, &target) {
-        (Some(_), Ok(t)) => Some((t.profile.clone(), from_env.clone())),
+        (Some(_), Ok(t)) => Some((t.profile.clone(), from_env.for_scheme(t.profile.scheme))),
         _ => None,
     };
     let contexts = CliContexts::new(
@@ -225,7 +225,7 @@ pub(crate) async fn run_on(
 async fn start(
     args: &TuiArgs,
     target: anyhow::Result<Target>,
-    from_env: Option<String>,
+    from_env: session::FromEnv,
     contexts: CliContexts,
     config: Config,
     cache: Option<std::path::PathBuf>,
@@ -240,7 +240,11 @@ async fn start(
             return Ok(Start::Failed(app, reason));
         }
     };
-    let stored = session::stored_password(&target, from_env, &contexts.secrets);
+    let stored = session::stored_password(
+        &target,
+        from_env.for_scheme(target.profile.scheme),
+        &contexts.secrets,
+    );
     let password = match stored.password {
         Some(p) => p,
         None => {
@@ -251,7 +255,7 @@ async fn start(
                 && target.context.is_none()
                 && std::io::IsTerminal::is_terminal(&std::io::stdin());
             if can_prompt {
-                session::prompt_password(&target.profile.username, &target.profile.host)?
+                session::prompt_password(&target.profile)?
             } else {
                 return Ok(no_password(target, stored.error, contexts, args, config));
             }

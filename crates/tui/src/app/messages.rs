@@ -347,7 +347,9 @@ impl App {
             return;
         };
         let Some(view) = live.table() else { return };
-        if view.key.kind.id != kind.id || kind.get_path.is_none() {
+        // No id is an action on the collection, which changed no row there is to read back:
+        // what it made arrives with the next list.
+        if ext_id.is_empty() || view.key.kind.id != kind.id || kind.get_path.is_none() {
             return;
         }
         // A merged row's refresh writes into its own context's table, asked of its own

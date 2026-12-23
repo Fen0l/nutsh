@@ -2036,6 +2036,45 @@ columns = [
     { header = "LAST LOGIN", path = "lastLoginTime", kind = "Timestamp" },
 ]
 
+# A service account's API keys, under the user that holds them. `keyDetails` is not a column:
+# the value exists in the answer to `create` and nowhere after it, and that answer is the one
+# place it is shown. `assignedTo` is the external client a key was handed to, when one was named.
+[kinds."iam.authn.Key"]
+display = "Keys"
+aliases = ["keys", "key", "api-key", "api-keys"]
+category = "Identity"
+columns = [
+    { header = "NAME", path = "name", kind = "Text" },
+    { header = "STATUS", path = "status", kind = "Status" },
+    { header = "TYPE", path = "keyType", kind = "Enum" },
+    { header = "EXPIRES", path = "expiryTime", kind = "Timestamp" },
+    { header = "LAST USED", path = "lastUsedTime", kind = "Timestamp" },
+    { header = "CREATED", path = "createdTime", kind = "Timestamp" },
+    { header = "ASSIGNED TO", path = "assignedTo", kind = "Text" },
+]
+
+# The generated form offered `status`, `creationType` and both key types. A key is created
+# valid, by a user, and an object key belongs to Objects: what is left to say is its name.
+[kinds."iam.authn.Key".actions."create"]
+label = "Create API key"
+danger = "low"
+order = 10
+form = [
+  { name = "name", label = "Name", type = "string", required = true },
+  { name = "keyType", type = "string", value = "API_KEY", hidden = true },
+]
+
+# Whatever holds the key stops working the moment this lands, and nothing brings it back.
+[kinds."iam.authn.Key".actions."revoke"]
+label = "Revoke"
+danger = "high"
+order = 20
+
+[kinds."iam.authn.Key".actions."delete"]
+label = "Delete key"
+danger = "high"
+order = 30
+
 [kinds."iam.authn.UserGroup"]
 display = "User Groups"
 aliases = ["group", "groups", "user-group", "user-groups"]

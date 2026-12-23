@@ -573,6 +573,8 @@ mod tests {
                 host: "pc.lab".into(),
                 port: 9440,
                 username: "admin".into(),
+                auth: Default::default(),
+                key_id: None,
                 verify_tls: true,
                 ca_bundle: None,
                 cluster: None,

@@ -17,4 +17,4 @@ pub use client::{
 pub use entity::Entity;
 pub use error::{CertificateReason, PrismError};
 pub use metrics::{CALLS, Call, Meter, Metrics, meter_text};
-pub use profile::Profile;
+pub use profile::{Profile, Scheme};

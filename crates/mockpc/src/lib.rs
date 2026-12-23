@@ -67,7 +67,7 @@ impl RecordedRequest {
     /// Whether the request presented a credential, as opposed to riding a session cookie. The
     /// one thing a lockout test counts.
     pub fn authenticates(&self) -> bool {
-        self.header("authorization").is_some()
+        self.header("authorization").is_some() || self.header("x-ntnx-api-key").is_some()
     }
 }
 
@@ -119,6 +119,10 @@ pub struct Shared {
     pub(crate) tasks_path: String,
     pub(crate) username: String,
     pub(crate) password: String,
+    /// The one API key this mock accepts in `X-ntnx-api-key`, when it accepts one.
+    pub(crate) api_key: Option<String>,
+    /// The keys created through the API and not revoked since, by the key's ext id.
+    pub(crate) issued_keys: Mutex<HashMap<String, String>>,
     pub(crate) unavailable: Vec<String>,
     pub(crate) forbidden: Vec<String>,
     pub(crate) failing: HashMap<String, u16>,
@@ -291,6 +295,7 @@ pub struct MockPcBuilder {
     store: Option<Store>,
     username: String,
     password: String,
+    api_key: Option<String>,
     unavailable: Vec<String>,
     forbidden: Vec<String>,
     failing: HashMap<String, u16>,
@@ -331,6 +336,7 @@ impl MockPc {
             store: None,
             username: "admin".into(),
             password: "secret".into(),
+            api_key: None,
             unavailable: Vec::new(),
             forbidden: Vec::new(),
             failing: HashMap::new(),
@@ -483,6 +489,12 @@ impl MockPcBuilder {
     }
 
     /// Every path under `/api/<namespace>/` answers 404.
+    /// Accept this API key in `X-ntnx-api-key`, beside the password.
+    pub fn api_key(mut self, key: &str) -> Self {
+        self.api_key = Some(key.into());
+        self
+    }
+
     pub fn unavailable_namespace(mut self, namespace: &str) -> Self {
         self.unavailable.push(namespace.into());
         self
@@ -727,6 +739,8 @@ impl MockPcBuilder {
             tasks_path,
             username: self.username,
             password: self.password,
+            api_key: self.api_key,
+            issued_keys: Mutex::new(HashMap::new()),
             unavailable: self.unavailable,
             forbidden: self.forbidden,
             failing: self.failing,

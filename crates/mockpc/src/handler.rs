@@ -400,6 +400,21 @@ fn served_path(state: &Shared, namespace: &str, api_path: &str) -> Result<String
 
 fn authorized(state: &Shared, headers: &HeaderMap) -> bool {
     use base64::Engine;
+    if state
+        .refuse_credential
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return false;
+    }
+    if let Some(key) = headers.get("x-ntnx-api-key").and_then(|v| v.to_str().ok()) {
+        return state.api_key.as_deref() == Some(key)
+            || state
+                .issued_keys
+                .lock()
+                .expect("keys lock")
+                .values()
+                .any(|issued| issued == key);
+    }
     let Some(v) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -409,12 +424,6 @@ fn authorized(state: &Shared, headers: &HeaderMap) -> bool {
     let Some(b64) = v.strip_prefix("Basic ") else {
         return false;
     };
-    if state
-        .refuse_credential
-        .load(std::sync::atomic::Ordering::SeqCst)
-    {
-        return false;
-    }
     let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) else {
         return false;
     };
@@ -1140,6 +1149,17 @@ fn mutate(
         )
             .into_response();
     }
+    // A key is the one thing here that answers with a document rather than a task: its value
+    // exists in that one answer and nowhere after it.
+    if let Some((kind, action)) = found
+        && kind.id == "iam.authn.Key"
+    {
+        match (action.name, &target) {
+            ("create", None) => return create_key(state, api_path, body),
+            ("revoke", Some(t)) => return revoke_key(state, t),
+            _ => {}
+        }
+    }
     let operation = found.map_or_else(
         || method.to_string().to_ascii_lowercase(),
         |(_, a)| a.name.to_string(),
@@ -1162,6 +1182,70 @@ fn mutate(
             "data": {"$objectType": "prism.v4.config.TaskReference", "extId": task},
             "metadata": {"flags": [], "links": []}
         })),
+    )
+        .into_response()
+}
+
+/// `POST .../users/{id}/keys`: the key is listed from now on without its value, and the value
+/// is in this answer alone, as the specification says of `apiKey`.
+fn create_key(state: &Shared, api_path: &str, body: Option<&Value>) -> Response {
+    let Some(name) = body.and_then(|b| b.get("name")).and_then(Value::as_str) else {
+        return error(StatusCode::BAD_REQUEST, "name is required");
+    };
+    let ext_id = uuid::Uuid::new_v4().to_string();
+    // Thirty-two characters, the length the schema fixes.
+    let value = uuid::Uuid::new_v4().simple().to_string();
+    let mut key = json!({
+        "$objectType": "iam.v4.authn.Key",
+        "extId": ext_id,
+        "name": name,
+        "keyType": "API_KEY",
+        "status": "VALID",
+        "creationType": "USERDEFINED",
+    });
+    if let Some(expiry) = body.and_then(|b| b.get("expiryTime")) {
+        key["expiryTime"] = expiry.clone();
+    }
+    state
+        .store
+        .write()
+        .expect("store lock")
+        .push(api_path, key.clone());
+    state
+        .issued_keys
+        .lock()
+        .expect("keys lock")
+        .insert(ext_id, value.clone());
+    key["keyDetails"] = json!({"$objectType": "iam.v4.authn.ApiKeyDetails", "apiKey": value});
+    (
+        StatusCode::CREATED,
+        Json(json!({"data": key, "metadata": {"flags": [], "links": []}})),
+    )
+        .into_response()
+}
+
+/// `POST .../keys/{id}/$actions/revoke`: the key stays listed, as `REVOKED`, and stops
+/// authenticating.
+fn revoke_key(state: &Shared, target: &Target) -> Response {
+    let mut store = state.store.write().expect("store lock");
+    let Some(mut key) = store.entity(&target.list_path, target.id_key, &target.ext_id) else {
+        return error(StatusCode::NOT_FOUND, "no such key");
+    };
+    key["status"] = json!("REVOKED");
+    store.replace(
+        &target.list_path,
+        target.id_key,
+        &target.ext_id,
+        key.clone(),
+    );
+    state
+        .issued_keys
+        .lock()
+        .expect("keys lock")
+        .remove(&target.ext_id);
+    (
+        StatusCode::OK,
+        Json(json!({"data": key, "metadata": {"flags": [], "links": []}})),
     )
         .into_response()
 }

@@ -5,6 +5,7 @@ mod check;
 mod completions;
 mod contexts;
 mod ctx;
+mod ctx_key;
 mod demo;
 mod session;
 mod tui;
@@ -213,7 +214,7 @@ fn main() {
     // A completion request answers and exits here, before the password is looked at and
     // before anything else can write to stdout.
     completions::maybe_complete();
-    let from_env = match env_password() {
+    let from_env = match env_secrets() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("error: {e}");
@@ -263,7 +264,7 @@ fn main() {
     // One `match` rather than a chain of `if let`s: the subcommands are arms of one
     // `Option<Command>`, and a second `if let` would be re-testing a value the first had moved.
     let result = match cli.command {
-        Some(Command::Ctx { action }) => ctx::run(action, &cli.conn, from_env),
+        Some(Command::Ctx { action }) => ctx::run(action, &cli.conn, from_env, cli.readonly),
         Some(Command::Completions { shell }) => completions::print(&shell),
         // Neither cache subcommand connects to anything, so neither takes a password.
         Some(Command::Cache { action }) => cache::run(action),
@@ -421,21 +422,28 @@ fn validate_guardrails() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Takes `NUTSH_PASSWORD` out of this process's environment, so that child processes do not
-/// inherit it, and returns it. `None` means the caller should look elsewhere; a value that is
+/// Takes `NUTSH_PASSWORD` and `NUTSH_API_KEY` out of this process's environment, so that child
+/// processes do not inherit them, and returns them. `None` means the caller should look elsewhere; a value that is
 /// not UTF-8 is an error rather than a silent fall-through.
 ///
 /// Must be called from the top of `main`, before the runtime or any other thread exists.
-fn env_password() -> anyhow::Result<Option<String>> {
-    let Some(raw) = std::env::var_os("NUTSH_PASSWORD") else {
+fn env_secrets() -> anyhow::Result<session::FromEnv> {
+    Ok(session::FromEnv {
+        password: take_env("NUTSH_PASSWORD")?,
+        api_key: take_env("NUTSH_API_KEY")?,
+    })
+}
+
+fn take_env(name: &str) -> anyhow::Result<Option<String>> {
+    let Some(raw) = std::env::var_os(name) else {
         return Ok(None);
     };
     // SAFETY: called from `main` before the tokio runtime or any other thread is
     // created, so no other thread can be reading the environment concurrently.
-    unsafe { std::env::remove_var("NUTSH_PASSWORD") };
+    unsafe { std::env::remove_var(name) };
     raw.into_string()
         .map(Some)
-        .map_err(|_| anyhow::anyhow!("NUTSH_PASSWORD is not valid UTF-8"))
+        .map_err(|_| anyhow::anyhow!("{name} is not valid UTF-8"))
 }
 
 pub(crate) fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {

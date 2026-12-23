@@ -713,3 +713,50 @@ fn a_text_field_takes_a_cursor_and_an_enum_keeps_its_arrows() {
     assert_eq!(form.key(Key::Ctrl('w')), Event::Ignored, "not typed into");
     assert_eq!(form.key(Key::Home), Event::Ignored, "nor moved through");
 }
+
+/// One marked row is the row the action is for, so it is the row an update form starts from:
+/// the cursor moved on when the mark was made, and its values are another VM's.
+#[tokio::test]
+async fn an_update_form_over_one_marked_row_starts_from_that_row() {
+    let pc = MockPc::builder().start().await;
+    let mut app = app(&pc).await;
+    app.handle(Key::Char(' ')); // web-01, and the cursor moves on
+    assert_eq!(app.marks().len(), 1);
+    assert_eq!(
+        app.selected_name(),
+        Some("web-02"),
+        "the cursor is elsewhere"
+    );
+    app.handle(Key::Char('a'));
+    type_str(&mut app, "update");
+    app.handle(Key::Enter);
+    assert_eq!(app.mode, Mode::Fields, "update asks for a body");
+    let form = app.form.as_ref().expect("the update form");
+    assert_eq!(
+        form.value("name"),
+        "web-01",
+        "the marked row's name, which is the row the PUT goes to"
+    );
+    assert_eq!(form.value("description"), "frontend");
+}
+
+/// `esc` on a form opened from inside the detail pane goes back to the pane, as `esc` on the
+/// menu and the confirm do: the pane is still what the body shows.
+#[tokio::test]
+async fn esc_on_a_form_over_the_detail_pane_goes_back_to_the_pane() {
+    let pc = MockPc::builder().start().await;
+    let mut app = app(&pc).await;
+    app.handle(Key::Char('y'));
+    assert_eq!(app.mode, Mode::Detail);
+    app.handle(Key::Char('a'));
+    type_str(&mut app, "update");
+    app.handle(Key::Enter);
+    assert_eq!(app.mode, Mode::Fields, "update asks for a body");
+    app.handle(Key::Esc);
+    assert_eq!(app.mode, Mode::Detail, "back on the pane");
+    assert!(app.form.is_none());
+    // And the pane closes from there like any other, leaving nothing open under the table.
+    app.handle(Key::Esc);
+    assert_eq!(app.mode, Mode::Table);
+    assert!(app.detail.is_none(), "the pane went with it");
+}
