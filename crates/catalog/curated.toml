@@ -683,7 +683,7 @@ DETACHABLE = "Ending"
 #
 # **No STATUS column.** `interfaceStatus` is an unconstrained string in the schema, and pc.7.6
 # fills it with `"0"` and `"1"` - 17 zeroes and 11 ones over the 28 NICs of
-# `crates/mockpc/fixtures-lab/clustermgmt/v4.3/config/host-nics.json` (2026-09-10). A digit is
+# `crates/mockpc/fixtures-lab/clustermgmt/v4.4/config/host-nics.json` (2026-09-10). A digit is
 # neither a word a status vocabulary can colour nor a word a person can read, and the two
 # repairs available are both worse than removal: a `[kinds.*.status]` block mapping `0` and `1`
 # would tint the row correctly and still print `1` under a heading that says STATUS, and no
@@ -808,7 +808,7 @@ columns = [
 ]
 
 # Used and free bytes are **not on the entity**: the recording response's `links[]` points at
-# `/clustermgmt/v4.3/stats/storage-containers/{id}`, a separate endpoint this phase does not
+# `/clustermgmt/v4.4/stats/storage-containers/{id}`, a separate endpoint this phase does not
 # call. That is why Capacity says `Max` and not `Used`, and it is the honest answer to "how full
 # is it". Deviation 8: "Reserved (explicit)" and "NFS whitelist inherited" are past
 # `DETAIL_LABEL` (23 characters for the second), so they read "Explicit reserved" and "NFS list
@@ -2395,7 +2395,7 @@ columns = [
 # The reference is `extId`, not `clusterExtId`. `clusterExtId` is empty on all five compliance
 # rows of the two recordings (2026-09-10) and `extId` is on all five - and `extId` *is* the
 # cluster: PC1's three are exactly the three clusters of
-# `crates/mockpc/fixtures-lab/clustermgmt/v4.3/config/clusters.json`, and sierra's
+# `crates/mockpc/fixtures-lab/clustermgmt/v4.4/config/clusters.json`, and sierra's
 # `000656bb-…-c1ce` is the cluster every one of its host NICs names. A compliance row is one
 # cluster's compliance, so its identifier is the cluster's, and the column that was empty on
 # both Prism Centrals now draws the cluster's name through the warm-up.

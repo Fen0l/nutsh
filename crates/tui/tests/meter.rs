@@ -10,7 +10,7 @@ use ratatui::buffer::Buffer;
 /// The VM list and the cluster list as the client sends them, for the mock's path-exact
 /// scripting. The table polls the first; the session resolves its clusters through the second.
 const VMS: &str = "/vmm/v4.3/ahv/config/vms";
-const CLUSTERS: &str = "/clustermgmt/v4.3/config/clusters";
+const CLUSTERS: &str = "/clustermgmt/v4.4/config/clusters";
 
 /// The sync indicator's cell, which is what the right-hand block is anchored on. Sixteen
 /// columns: `◌ cached 12m ` is thirteen of them.

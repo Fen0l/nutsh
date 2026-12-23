@@ -347,7 +347,7 @@ mod tests {
     use nutsh_mockpc::MockPc;
     use nutsh_prism::Profile;
 
-    const HOSTS: &str = "/clustermgmt/v4.3/config/hosts";
+    const HOSTS: &str = "/clustermgmt/v4.4/config/hosts";
 
     /// A negotiated client on the mock, as `admin`.
     async fn client(pc: &MockPc) -> Client {

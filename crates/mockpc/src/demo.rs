@@ -57,36 +57,36 @@ pub const DEMO: &[(&str, &str)] = &[
         "demo",
         "prism/v4.4/config/tasks/ZXJnb24=:7a5c0000-0a01-4000-8000-000000000001/jobs.json"
     ),
-    site!("demo", "clustermgmt/v4.3/config/clusters.json"),
-    site!("demo", "clustermgmt/v4.3/config/hosts.json"),
-    site!("demo", "clustermgmt/v4.3/config/storage-containers.json"),
-    site!("demo", "clustermgmt/v4.3/config/disks.json"),
-    site!("demo", "clustermgmt/v4.3/config/host-nics.json"),
-    site!("demo", "clustermgmt/v4.3/config/external-storages.json"),
+    site!("demo", "clustermgmt/v4.4/config/clusters.json"),
+    site!("demo", "clustermgmt/v4.4/config/hosts.json"),
+    site!("demo", "clustermgmt/v4.4/config/storage-containers.json"),
+    site!("demo", "clustermgmt/v4.4/config/disks.json"),
+    site!("demo", "clustermgmt/v4.4/config/host-nics.json"),
+    site!("demo", "clustermgmt/v4.4/config/external-storages.json"),
     site!(
         "demo",
-        "clustermgmt/v4.3/ahv/config/physical-gpu-profiles.json"
+        "clustermgmt/v4.4/ahv/config/physical-gpu-profiles.json"
     ),
     site!(
         "demo",
-        "clustermgmt/v4.3/ahv/config/virtual-gpu-profiles.json"
+        "clustermgmt/v4.4/ahv/config/virtual-gpu-profiles.json"
     ),
-    site!("demo", "clustermgmt/v4.3/ahv/config/pcie-devices.json"),
+    site!("demo", "clustermgmt/v4.4/ahv/config/pcie-devices.json"),
     site!(
         "demo",
-        "clustermgmt/v4.3/config/clusters/01000000-0a01-4000-8000-000000000001/cvms.json"
-    ),
-    site!(
-        "demo",
-        "clustermgmt/v4.3/config/clusters/01000000-0a01-4000-8000-000000000001/rackable-units.json"
+        "clustermgmt/v4.4/config/clusters/01000000-0a01-4000-8000-000000000001/cvms.json"
     ),
     site!(
         "demo",
-        "clustermgmt/v4.3/config/clusters/01000000-0a01-4000-8000-000000000002/cvms.json"
+        "clustermgmt/v4.4/config/clusters/01000000-0a01-4000-8000-000000000001/rackable-units.json"
     ),
     site!(
         "demo",
-        "clustermgmt/v4.3/config/clusters/01000000-0a01-4000-8000-000000000002/rackable-units.json"
+        "clustermgmt/v4.4/config/clusters/01000000-0a01-4000-8000-000000000002/cvms.json"
+    ),
+    site!(
+        "demo",
+        "clustermgmt/v4.4/config/clusters/01000000-0a01-4000-8000-000000000002/rackable-units.json"
     ),
     site!("demo", "vmm/v4.3/ahv/config/vms.json"),
     site!("demo", "vmm/v4.3/ahv/config/vm-profiles.json"),
@@ -177,8 +177,9 @@ pub const DEMO: &[(&str, &str)] = &[
         "monitoring/v4.3/serviceability/alerts/user-defined-policies.json"
     ),
     site!("demo", "opsmgmt/v4.0/config/reports.json"),
-    site!("demo", "security/v4.1/management/approval-policies.json"),
-    site!("demo", "security/v4.1/config/key-management-servers.json"),
+    site!("demo", "security/v4.2/management/approval-policies.json"),
+    site!("demo", "security/v4.2/config/key-management-servers.json"),
+    site!("demo", "security/v4.2/config/security-profiles.json"),
     site!("demo", "iam/v4.0/authn/users.json"),
     site!("demo", "iam/v4.0/authn/user-groups.json"),
     site!("demo", "iam/v4.0/authn/directory-services.json"),
@@ -213,21 +214,21 @@ pub const DEMO_DR: &[(&str, &str)] = &[
         "prism/v4.4/config/tasks/ZXJnb24=:7a5c0000-0b02-4000-8000-000000000002/jobs.json"
     ),
     site!("demo-dr", "prism/v4.4/config/categories.json"),
-    site!("demo-dr", "clustermgmt/v4.3/config/clusters.json"),
-    site!("demo-dr", "clustermgmt/v4.3/config/hosts.json"),
+    site!("demo-dr", "clustermgmt/v4.4/config/clusters.json"),
+    site!("demo-dr", "clustermgmt/v4.4/config/hosts.json"),
     site!(
         "demo-dr",
-        "clustermgmt/v4.3/config/clusters/c1000000-0b02-4000-8000-000000000001/cvms.json"
+        "clustermgmt/v4.4/config/clusters/c1000000-0b02-4000-8000-000000000001/cvms.json"
     ),
     site!(
         "demo-dr",
-        "clustermgmt/v4.3/config/clusters/c1000000-0b02-4000-8000-000000000001/rackable-units.json"
+        "clustermgmt/v4.4/config/clusters/c1000000-0b02-4000-8000-000000000001/rackable-units.json"
     ),
-    site!("demo-dr", "clustermgmt/v4.3/config/storage-containers.json"),
-    site!("demo-dr", "clustermgmt/v4.3/config/disks.json"),
-    site!("demo-dr", "clustermgmt/v4.3/config/host-nics.json"),
-    site!("demo-dr", "clustermgmt/v4.3/config/external-storages.json"),
-    site!("demo-dr", "clustermgmt/v4.3/ahv/config/pcie-devices.json"),
+    site!("demo-dr", "clustermgmt/v4.4/config/storage-containers.json"),
+    site!("demo-dr", "clustermgmt/v4.4/config/disks.json"),
+    site!("demo-dr", "clustermgmt/v4.4/config/host-nics.json"),
+    site!("demo-dr", "clustermgmt/v4.4/config/external-storages.json"),
+    site!("demo-dr", "clustermgmt/v4.4/ahv/config/pcie-devices.json"),
     site!("demo-dr", "vmm/v4.3/ahv/config/vms.json"),
     site!("demo-dr", "vmm/v4.3/ahv/config/vm-profiles.json"),
     site!(
@@ -589,18 +590,18 @@ mod tests {
             })],
         );
         store.insert(
-            "/clustermgmt/v4.3/config/clusters",
+            "/clustermgmt/v4.4/config/clusters",
             vec![json!({"extId": "c-a"}), json!({"extId": "c-b"})],
         );
         store.insert(
-            "/clustermgmt/v4.3/config/hosts",
+            "/clustermgmt/v4.4/config/hosts",
             vec![
                 json!({"extId": "h-1", "cluster": {"uuid": "c-a"}}),
                 json!({"extId": "h-2", "cluster": {"uuid": "c-b"}}),
             ],
         );
         store.insert(
-            "/clustermgmt/v4.3/config/host-nics",
+            "/clustermgmt/v4.4/config/host-nics",
             vec![
                 json!({"extId": "nic-1", "nodeUuid": "h-1"}),
                 json!({"extId": "nic-2", "nodeUuid": "h-2"}),
@@ -625,14 +626,14 @@ mod tests {
             "a VM without the array still gets an empty child list"
         );
         assert_eq!(len("/vmm/v4.3/ahv/config/vms/vm-1/serial-ports"), Some(0));
-        assert_eq!(len("/clustermgmt/v4.3/config/clusters/c-a/hosts"), Some(1));
-        assert_eq!(len("/clustermgmt/v4.3/config/clusters/c-b/hosts"), Some(1));
+        assert_eq!(len("/clustermgmt/v4.4/config/clusters/c-a/hosts"), Some(1));
+        assert_eq!(len("/clustermgmt/v4.4/config/clusters/c-b/hosts"), Some(1));
         assert_eq!(
-            len("/clustermgmt/v4.3/config/clusters/c-b/hosts/h-2/host-nics"),
+            len("/clustermgmt/v4.4/config/clusters/c-b/hosts/h-2/host-nics"),
             Some(2)
         );
         assert_eq!(
-            len("/clustermgmt/v4.3/config/clusters/c-a/hosts/h-1/host-nics"),
+            len("/clustermgmt/v4.4/config/clusters/c-a/hosts/h-1/host-nics"),
             Some(1)
         );
         assert_eq!(
@@ -641,7 +642,7 @@ mod tests {
         );
         assert_eq!(
             store
-                .list("/clustermgmt/v4.3/config/clusters/c-a/hosts")
+                .list("/clustermgmt/v4.4/config/clusters/c-a/hosts")
                 .unwrap()[0]["extId"],
             "h-1"
         );

@@ -355,7 +355,7 @@ async fn a_served_namespace_that_lacks_one_kind_is_still_pinned() {
     let c = Client::connect(&profile(&pc), "secret").unwrap();
     let statuses = c.negotiate().await.unwrap();
     let cm = statuses.iter().find(|s| s.name == "clustermgmt").unwrap();
-    assert_eq!((cm.pinned, cm.ok), (Some("v4.3"), true), "{}", cm.detail);
+    assert_eq!((cm.pinned, cm.ok), (Some("v4.4"), true), "{}", cm.detail);
     // The 404 moved the probe on to the next candidate rather than condemning the namespace.
     assert!(!cm.detail.contains(first), "{}", cm.detail);
     assert!(cm.detail.contains(candidates[1].list_path), "{}", cm.detail);
@@ -403,6 +403,28 @@ async fn a_dead_host_fails_once_and_quickly() {
         elapsed < std::time::Duration::from_secs(5),
         "negotiation took {elapsed:?}: the probes are not being dropped on the first failure"
     );
+}
+
+/// A catalog generated from a newer spec than the Prism Central serves steps the whole namespace
+/// down, and refuses only the kind the older version does not have. `SecurityProfile` first
+/// appears at security v4.2; the reports beside it are as old as the namespace.
+#[tokio::test]
+async fn a_pc_on_the_older_security_version_keeps_everything_but_the_new_kind() {
+    let pc = MockPc::builder()
+        .serve_versions("security", &["v4.1", "v4.0"])
+        .start()
+        .await;
+    let c = Client::connect(&profile(&pc), "secret").unwrap();
+    c.negotiate().await.unwrap();
+    let profiles = kind("security.config.SecurityProfile").unwrap();
+    assert_eq!(profiles.since, "v4.2", "the premise of the test");
+    assert_eq!(
+        c.availability(profiles).reason().as_deref(),
+        Some("needs security v4.2 (this PC pinned v4.1)")
+    );
+    assert!(!c.is_served(profiles));
+    let stigs = kind("security.report.Stig").unwrap();
+    assert_eq!(c.availability(stigs), Availability::Served);
 }
 
 /// The other refusal that costs no request, and the one the Disaster Recovery page was paying

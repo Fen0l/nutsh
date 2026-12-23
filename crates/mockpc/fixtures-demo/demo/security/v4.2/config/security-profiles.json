@@ -1,0 +1,14 @@
+[
+  {
+    "$objectType": "security.v4.config.SecurityProfile",
+    "extId": "5a000000-0a01-4000-8000-000000000001",
+    "clusterExtId": "01000000-0a01-4000-8000-000000000001",
+    "type": "ELEVATED"
+  },
+  {
+    "$objectType": "security.v4.config.SecurityProfile",
+    "extId": "5a000000-0a01-4000-8000-000000000002",
+    "clusterExtId": "01000000-0a01-4000-8000-000000000002",
+    "type": "STANDARD"
+  }
+]

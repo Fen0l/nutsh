@@ -614,7 +614,7 @@ fn a_json_field_reports_its_parse_error_under_the_form() {
 
 /// The clusters fixture, as `Store::load` keys it: `repeat_fixture` takes the fixture's own
 /// path, version and all.
-const CLUSTERS: &str = "/clustermgmt/v4.3/config/clusters";
+const CLUSTERS: &str = "/clustermgmt/v4.4/config/clusters";
 
 /// A page pane and the table view of its kind share one store entry, and a pane walks only as
 /// far as it draws: one cycle of the Dashboard's Clusters pane leaves `TableKey::top(cluster)`

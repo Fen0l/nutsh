@@ -71,6 +71,12 @@
     "sha256": "5312b93910110436b4f9a45b572038634b8552412f78c350711c4a68918abbdb",
     "version": "v4.3"
   },
+  "clustermgmt/v4.4": {
+    "downloaded_at": "2026-12-23T14:27:38.387129+00:00",
+    "namespace": "clustermgmt",
+    "sha256": "188fc27a9a6dc0afd3c507e7a29c9642d9630d69cc6a004110f8490fee91fb31",
+    "version": "v4.4"
+  },
   "datapolicies/v4.0": {
     "downloaded_at": "2026-03-12T18:45:08.521345+00:00",
     "namespace": "datapolicies",
@@ -478,6 +484,12 @@
     "namespace": "security",
     "sha256": "b05f8dbf0f4922d86a81b34e0ee0222872f0c01e4dfa3de22edad520bb976bbc",
     "version": "v4.1"
+  },
+  "security/v4.2": {
+    "downloaded_at": "2026-12-23T14:29:10.982531+00:00",
+    "namespace": "security",
+    "sha256": "3a08f0325357b0e302fee711b85e40a04b682673dc2e3002c578a97a256672ed",
+    "version": "v4.2"
   },
   "storage/v4.0.a3": {
     "downloaded_at": "2026-03-12T18:45:14.462931+00:00",

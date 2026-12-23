@@ -291,7 +291,7 @@ async fn check_shows_the_pc_version_and_stepped_down_namespaces() {
     );
     assert_eq!(
         row(&stdout, "clustermgmt")[..3],
-        ["clustermgmt", "v4.3", "ok"]
+        ["clustermgmt", "v4.4", "ok"]
     );
 }
 

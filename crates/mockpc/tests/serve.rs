@@ -291,7 +291,7 @@ async fn serve_versions_maps_served_versions_onto_fixtures_and_refuses_the_rest(
     let message = v["data"]["error"][0]["message"].as_str().unwrap();
     assert!(message.contains("v4.3"), "{message}");
     // Namespaces without a setting keep exact-path behaviour.
-    let r = get(&pc, "/clustermgmt/v4.3/config/clusters", "secret").await;
+    let r = get(&pc, "/clustermgmt/v4.4/config/clusters", "secret").await;
     assert_eq!(r.status(), 200);
     let r = get(&pc, "/clustermgmt/v4.1/config/clusters", "secret").await;
     assert_eq!(r.status(), 404);
@@ -340,7 +340,7 @@ async fn serve_versions_with_an_empty_list_refuses_every_version() {
         404
     );
     assert_eq!(
-        get(&pc, "/clustermgmt/v4.3/config/clusters", "secret")
+        get(&pc, "/clustermgmt/v4.4/config/clusters", "secret")
             .await
             .status(),
         200
@@ -379,7 +379,7 @@ async fn failing_namespaces_and_missing_paths() {
         "no such path /vmm/v4.3/ahv/config/vms"
     );
     assert_eq!(
-        get(&pc, "/clustermgmt/v4.3/config/clusters", "secret")
+        get(&pc, "/clustermgmt/v4.4/config/clusters", "secret")
             .await
             .status(),
         200
@@ -710,9 +710,9 @@ async fn an_operations_action_finds_its_host_under_the_config_path() {
     let pc = MockPc::builder().start().await;
     let cluster = "0006158a-2f0d-4d5a-8e2d-000000000010";
     let host = "7b2f2f70-0f6a-4b58-9f9b-000000000020";
-    let config = format!("/clustermgmt/v4.3/config/clusters/{cluster}/hosts/{host}");
+    let config = format!("/clustermgmt/v4.4/config/clusters/{cluster}/hosts/{host}");
     let action = format!(
-        "/clustermgmt/v4.3/operations/clusters/{cluster}/hosts/{host}/$actions/enter-host-maintenance"
+        "/clustermgmt/v4.4/operations/clusters/{cluster}/hosts/{host}/$actions/enter-host-maintenance"
     );
     let catalog = nutsh_catalog::kind("clustermgmt.config.Host~hosts")
         .and_then(|k| k.action("enter-host-maintenance"));
@@ -944,7 +944,7 @@ async fn the_builder_serves_an_in_memory_store() {
     assert_eq!(v["metadata"]["totalAvailableResults"], 2);
     assert_eq!(v["data"][1]["name"], "vm-b");
     // Not the bundled tree: a list only the fixtures have is empty here.
-    let v: Value = get(&pc, "/clustermgmt/v4.3/config/clusters", "secret")
+    let v: Value = get(&pc, "/clustermgmt/v4.4/config/clusters", "secret")
         .await
         .json()
         .await
@@ -1293,9 +1293,9 @@ async fn resolve_marks_the_alert_resolved() {
 async fn enter_maintenance_moves_the_host() {
     let pc = MockPc::builder().start().await;
     let host = "7b2f2f70-0f6a-4b58-9f9b-000000000020";
-    let scoped = format!("/clustermgmt/v4.3/config/clusters/{LAB_CLUSTER}/hosts/{host}");
-    let top = format!("/clustermgmt/v4.3/config/hosts/{host}");
-    let operations = format!("/clustermgmt/v4.3/operations/clusters/{LAB_CLUSTER}/hosts/{host}");
+    let scoped = format!("/clustermgmt/v4.4/config/clusters/{LAB_CLUSTER}/hosts/{host}");
+    let top = format!("/clustermgmt/v4.4/config/hosts/{host}");
+    let operations = format!("/clustermgmt/v4.4/operations/clusters/{LAB_CLUSTER}/hosts/{host}");
     let state = |v: Value| v["data"]["maintenanceState"].as_str().unwrap().to_string();
 
     let r = act(

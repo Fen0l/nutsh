@@ -88,7 +88,7 @@ async fn the_screen_lists_the_requests_and_the_tables() {
 #[tokio::test]
 async fn a_missing_list_path_is_a_404_and_a_not_served_table() {
     let pc = MockPc::builder()
-        .missing_path("/clustermgmt/v4.3/config/hosts")
+        .missing_path("/clustermgmt/v4.4/config/hosts")
         .start()
         .await;
     let mut app = app(&pc).await;
