@@ -73,7 +73,7 @@ fn reach_classifies_every_kind_as_the_spec_counted() {
     }
     // Thirty fewer than the 262 of before `lists_a_collection`: every kind the generator had
     // built on a GET that answers with one object, or with a file, is gone.
-    assert_eq!((direct, from_parent, greyed), (135, 83, 14));
+    assert_eq!((direct, from_parent, greyed), (136, 83, 14));
     assert_eq!(direct + from_parent + greyed, KINDS.len());
     assert_eq!(reach(kind("vmm.ahv.config.Vm").unwrap()), Reach::Direct);
     assert_eq!(

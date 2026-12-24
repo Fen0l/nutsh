@@ -84,7 +84,7 @@ fn with_version_swaps_only_the_version_segment() {
     );
     assert_eq!(
         with_version(
-            "/clustermgmt/v4.3/config/clusters/{clusterExtId}/hosts",
+            "/clustermgmt/v4.4/config/clusters/{clusterExtId}/hosts",
             "{v}"
         ),
         "/clustermgmt/{v}/config/clusters/{clusterExtId}/hosts"

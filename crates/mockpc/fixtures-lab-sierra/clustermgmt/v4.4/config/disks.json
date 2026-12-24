@@ -5,7 +5,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/1d34adeb-a474-42d3-bdfe-93e166103da3",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/1d34adeb-a474-42d3-bdfe-93e166103da3",
         "rel": "disk"
       }
     ],
@@ -67,7 +67,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/3a69f35f-5257-48ca-815f-228ce81cf6d9",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/3a69f35f-5257-48ca-815f-228ce81cf6d9",
         "rel": "disk"
       }
     ],
@@ -129,7 +129,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/57e34f5e-8113-4907-9542-b7ea5dafc1bd",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/57e34f5e-8113-4907-9542-b7ea5dafc1bd",
         "rel": "disk"
       }
     ],
@@ -191,7 +191,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/71aea095-0f41-48f2-85f5-0cb52b867c5a",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/71aea095-0f41-48f2-85f5-0cb52b867c5a",
         "rel": "disk"
       }
     ],
@@ -253,7 +253,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/7569d369-c691-46fe-9081-364ee99563c0",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/7569d369-c691-46fe-9081-364ee99563c0",
         "rel": "disk"
       }
     ],
@@ -315,7 +315,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/8a2c7d5d-749a-4e44-bbc5-3904e9bad682",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/8a2c7d5d-749a-4e44-bbc5-3904e9bad682",
         "rel": "disk"
       }
     ],
@@ -377,7 +377,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/9b1cc922-537a-415c-89d7-6b78f0160076",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/9b1cc922-537a-415c-89d7-6b78f0160076",
         "rel": "disk"
       }
     ],
@@ -439,7 +439,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/9d292329-d7bd-448d-bf45-e3ab138cc34c",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/9d292329-d7bd-448d-bf45-e3ab138cc34c",
         "rel": "disk"
       }
     ],
@@ -501,7 +501,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/9ec8bbf1-8367-4e69-aa73-e9d56eccbc0a",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/9ec8bbf1-8367-4e69-aa73-e9d56eccbc0a",
         "rel": "disk"
       }
     ],
@@ -563,7 +563,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/a76fd49e-a368-4bb8-ad97-3349c2f99e08",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/a76fd49e-a368-4bb8-ad97-3349c2f99e08",
         "rel": "disk"
       }
     ],
@@ -625,7 +625,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/a921f85b-a52e-445c-a66c-6252762e5793",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/a921f85b-a52e-445c-a66c-6252762e5793",
         "rel": "disk"
       }
     ],
@@ -687,7 +687,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/c2944c5c-92c4-4d0e-ad66-75363a6ca39c",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/c2944c5c-92c4-4d0e-ad66-75363a6ca39c",
         "rel": "disk"
       }
     ],
@@ -749,7 +749,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/c2d69180-7e68-46ee-9430-216cee00d6e7",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/c2d69180-7e68-46ee-9430-216cee00d6e7",
         "rel": "disk"
       }
     ],
@@ -811,7 +811,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/e0df407d-6801-439d-8488-22b447626d68",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/e0df407d-6801-439d-8488-22b447626d68",
         "rel": "disk"
       }
     ],
@@ -873,7 +873,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/e0fd5ace-72e7-4654-a865-589bdebd04ad",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/e0fd5ace-72e7-4654-a865-589bdebd04ad",
         "rel": "disk"
       }
     ],
@@ -935,7 +935,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/e8649cbd-3788-4d40-a80e-d5b49c0acd19",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/e8649cbd-3788-4d40-a80e-d5b49c0acd19",
         "rel": "disk"
       }
     ],
@@ -997,7 +997,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/e95c933e-54b8-4a87-b56a-daa6b6873da8",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/e95c933e-54b8-4a87-b56a-daa6b6873da8",
         "rel": "disk"
       }
     ],
@@ -1059,7 +1059,7 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://host-804677bb:9440/api/clustermgmt/v4.3/config/disks/f2a8c493-ee87-4ce2-9b7f-5de34a3ab4b3",
+        "href": "https://host-804677bb:9440/api/clustermgmt/v4.4/config/disks/f2a8c493-ee87-4ce2-9b7f-5de34a3ab4b3",
         "rel": "disk"
       }
     ],

@@ -955,7 +955,7 @@ fn the_filterable_fields_are_the_census_of_the_specs() {
         .iter()
         .filter(|k| k.list_params.filter_fields.contains(&"name"))
         .count();
-    assert_eq!((accept, listed, by_name), (199, 163, 87));
+    assert_eq!((accept, listed, by_name), (200, 164, 87));
 
     // A field list without the parameter would be a filter nothing can send.
     for k in KINDS {

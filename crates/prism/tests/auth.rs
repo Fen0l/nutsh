@@ -20,7 +20,7 @@ const OTHER: &str = "/clustermgmt/v4.1/config/clusters";
 /// asserts on the *answers* needs rather than only on the requests.
 const ONE_VM: &str = "/vmm/v4.3/ahv/config/vms/3d0c4a2e-1b8f-4c1a-9e2f-000000000001";
 /// A second row that answers, on another path: what a liveness check has to have.
-const ONE_HOST: &str = "/clustermgmt/v4.3/config/hosts/7b2f2f70-0f6a-4b58-9f9b-000000000020";
+const ONE_HOST: &str = "/clustermgmt/v4.4/config/hosts/7b2f2f70-0f6a-4b58-9f9b-000000000020";
 
 fn profile(pc: &MockPc) -> Profile {
     Profile {

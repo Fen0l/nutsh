@@ -629,7 +629,7 @@ async fn login_and_check_step_down_to_the_versions_the_pc_serves() {
     };
     assert_eq!(
         columns("clustermgmt"),
-        ["clustermgmt", "v4.0", "(catalog", "v4.3)", "ok"]
+        ["clustermgmt", "v4.0", "(catalog", "v4.4)", "ok"]
     );
     assert_eq!(columns("vmm"), ["vmm", "v4.1", "(catalog", "v4.3)", "ok"]);
 }

@@ -182,9 +182,9 @@ mod tests {
     fn cluster_scoped_hosts_match_the_top_level_hosts() {
         let store = Store::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")).unwrap();
         assert_eq!(
-            store.list("/clustermgmt/v4.3/config/hosts"),
+            store.list("/clustermgmt/v4.4/config/hosts"),
             store.list(
-                "/clustermgmt/v4.3/config/clusters/0006158a-2f0d-4d5a-8e2d-000000000010/hosts"
+                "/clustermgmt/v4.4/config/clusters/0006158a-2f0d-4d5a-8e2d-000000000010/hosts"
             )
         );
     }

@@ -647,7 +647,7 @@ fn no_key_material_and_no_guest_customization_survive_a_write() {
         select: select_of("clustermgmt.config.Cluster"),
         total: None,
         at: 1_000,
-        rows: lab("clustermgmt/v4.3/config/clusters.json"),
+        rows: lab("clustermgmt/v4.4/config/clusters.json"),
     });
     cache::write(&dir, snap, 1_000).unwrap();
     let r = cache::read(&dir, &identity(), 1_060, cache::MAX_AGE).expect("a restore");

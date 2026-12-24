@@ -4,11 +4,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/0167386c-4f6a-49d9-81f3-83795835bbe7",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/0167386c-4f6a-49d9-81f3-83795835bbe7",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/0167386c-4f6a-49d9-81f3-83795835bbe7",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/0167386c-4f6a-49d9-81f3-83795835bbe7",
         "rel": "storage-container-stats"
       }
     ],
@@ -41,11 +41,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/0671e608-1d16-450f-89ce-c5aaf6711b9e",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/0671e608-1d16-450f-89ce-c5aaf6711b9e",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/0671e608-1d16-450f-89ce-c5aaf6711b9e",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/0671e608-1d16-450f-89ce-c5aaf6711b9e",
         "rel": "storage-container-stats"
       }
     ],
@@ -78,11 +78,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/08d0522f-3dbc-4cc7-a383-900676513d2e",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/08d0522f-3dbc-4cc7-a383-900676513d2e",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/08d0522f-3dbc-4cc7-a383-900676513d2e",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/08d0522f-3dbc-4cc7-a383-900676513d2e",
         "rel": "storage-container-stats"
       }
     ],
@@ -115,11 +115,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/2c927fd6-7e03-4e84-9a47-fd6e0c9bf0bf",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/2c927fd6-7e03-4e84-9a47-fd6e0c9bf0bf",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/2c927fd6-7e03-4e84-9a47-fd6e0c9bf0bf",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/2c927fd6-7e03-4e84-9a47-fd6e0c9bf0bf",
         "rel": "storage-container-stats"
       }
     ],
@@ -152,11 +152,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/2db6c300-3c3d-4ac4-9c21-91cb8241accd",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/2db6c300-3c3d-4ac4-9c21-91cb8241accd",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/2db6c300-3c3d-4ac4-9c21-91cb8241accd",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/2db6c300-3c3d-4ac4-9c21-91cb8241accd",
         "rel": "storage-container-stats"
       }
     ],
@@ -189,11 +189,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/3d3a4a48-07b5-4e17-b09f-43212d22d7a6",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/3d3a4a48-07b5-4e17-b09f-43212d22d7a6",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/3d3a4a48-07b5-4e17-b09f-43212d22d7a6",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/3d3a4a48-07b5-4e17-b09f-43212d22d7a6",
         "rel": "storage-container-stats"
       }
     ],
@@ -226,11 +226,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/48ac55c4-67fd-4d18-b8ae-e44fcaea298f",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/48ac55c4-67fd-4d18-b8ae-e44fcaea298f",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/48ac55c4-67fd-4d18-b8ae-e44fcaea298f",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/48ac55c4-67fd-4d18-b8ae-e44fcaea298f",
         "rel": "storage-container-stats"
       }
     ],
@@ -263,11 +263,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/727ead6a-d62e-4885-9917-2b3caa1b2eaa",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/727ead6a-d62e-4885-9917-2b3caa1b2eaa",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/727ead6a-d62e-4885-9917-2b3caa1b2eaa",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/727ead6a-d62e-4885-9917-2b3caa1b2eaa",
         "rel": "storage-container-stats"
       }
     ],
@@ -300,11 +300,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/87e3786c-940d-4bfb-afa8-1eb2c3aa565b",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/87e3786c-940d-4bfb-afa8-1eb2c3aa565b",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/87e3786c-940d-4bfb-afa8-1eb2c3aa565b",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/87e3786c-940d-4bfb-afa8-1eb2c3aa565b",
         "rel": "storage-container-stats"
       }
     ],
@@ -337,11 +337,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/88d9f271-e4aa-403e-8670-4c138777d25c",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/88d9f271-e4aa-403e-8670-4c138777d25c",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/88d9f271-e4aa-403e-8670-4c138777d25c",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/88d9f271-e4aa-403e-8670-4c138777d25c",
         "rel": "storage-container-stats"
       }
     ],
@@ -374,11 +374,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/9bdd5025-9e85-46ba-8c79-5117f2a303e8",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/9bdd5025-9e85-46ba-8c79-5117f2a303e8",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/9bdd5025-9e85-46ba-8c79-5117f2a303e8",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/9bdd5025-9e85-46ba-8c79-5117f2a303e8",
         "rel": "storage-container-stats"
       }
     ],
@@ -411,11 +411,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/9c624d2c-cf20-4bfd-9c03-f805f67801b7",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/9c624d2c-cf20-4bfd-9c03-f805f67801b7",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/9c624d2c-cf20-4bfd-9c03-f805f67801b7",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/9c624d2c-cf20-4bfd-9c03-f805f67801b7",
         "rel": "storage-container-stats"
       }
     ],
@@ -448,11 +448,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/ae3a8c8e-7e3a-428d-9b2e-e60ca0bb8907",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/ae3a8c8e-7e3a-428d-9b2e-e60ca0bb8907",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/ae3a8c8e-7e3a-428d-9b2e-e60ca0bb8907",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/ae3a8c8e-7e3a-428d-9b2e-e60ca0bb8907",
         "rel": "storage-container-stats"
       }
     ],
@@ -485,11 +485,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/cf923c46-fcd8-4670-8ec1-8a403c20c594",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/cf923c46-fcd8-4670-8ec1-8a403c20c594",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/cf923c46-fcd8-4670-8ec1-8a403c20c594",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/cf923c46-fcd8-4670-8ec1-8a403c20c594",
         "rel": "storage-container-stats"
       }
     ],
@@ -522,11 +522,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/d35f32c2-c755-44fd-bcf1-2ebcbd5f728b",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/d35f32c2-c755-44fd-bcf1-2ebcbd5f728b",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/d35f32c2-c755-44fd-bcf1-2ebcbd5f728b",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/d35f32c2-c755-44fd-bcf1-2ebcbd5f728b",
         "rel": "storage-container-stats"
       }
     ],
@@ -559,11 +559,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/debe1e55-c442-4acb-bfb2-693fa53b85f4",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/debe1e55-c442-4acb-bfb2-693fa53b85f4",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/debe1e55-c442-4acb-bfb2-693fa53b85f4",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/debe1e55-c442-4acb-bfb2-693fa53b85f4",
         "rel": "storage-container-stats"
       }
     ],
@@ -596,11 +596,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/e3af3b23-f70d-407d-81a9-54a0e3e7fa63",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/e3af3b23-f70d-407d-81a9-54a0e3e7fa63",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/e3af3b23-f70d-407d-81a9-54a0e3e7fa63",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/e3af3b23-f70d-407d-81a9-54a0e3e7fa63",
         "rel": "storage-container-stats"
       }
     ],
@@ -633,11 +633,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/e7925308-322e-47ae-a8fa-0ad14310f480",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/e7925308-322e-47ae-a8fa-0ad14310f480",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/e7925308-322e-47ae-a8fa-0ad14310f480",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/e7925308-322e-47ae-a8fa-0ad14310f480",
         "rel": "storage-container-stats"
       }
     ],
@@ -670,11 +670,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/e9102e2c-8987-4d1b-b34e-dcda1d432e80",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/e9102e2c-8987-4d1b-b34e-dcda1d432e80",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/e9102e2c-8987-4d1b-b34e-dcda1d432e80",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/e9102e2c-8987-4d1b-b34e-dcda1d432e80",
         "rel": "storage-container-stats"
       }
     ],
@@ -707,11 +707,11 @@
     "links": [
       {
         "$objectType": "common.v1.response.ApiLink",
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/config/storage-containers/f71f3a28-2e8c-400b-b7b3-b15090c22a78",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/config/storage-containers/f71f3a28-2e8c-400b-b7b3-b15090c22a78",
         "rel": "storage-container"
       },
       {
-        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.3/stats/storage-containers/f71f3a28-2e8c-400b-b7b3-b15090c22a78",
+        "href": "https://203.0.113.1:9440/api/clustermgmt/v4.4/stats/storage-containers/f71f3a28-2e8c-400b-b7b3-b15090c22a78",
         "rel": "storage-container-stats"
       }
     ],

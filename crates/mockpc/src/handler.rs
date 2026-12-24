@@ -907,7 +907,7 @@ fn apply_effect(state: &Shared, store: &mut Store, t: &MockTask) {
     }
 }
 
-/// `/clustermgmt/v4.3/config/clusters/{c}/hosts` → `/clustermgmt/v4.3/config/hosts`; `None`
+/// `/clustermgmt/v4.4/config/clusters/{c}/hosts` → `/clustermgmt/v4.4/config/hosts`; `None`
 /// for any other list.
 fn top_level_hosts(list_path: &str) -> Option<String> {
     let (head, tail) = list_path.split_once("/config/clusters/")?;

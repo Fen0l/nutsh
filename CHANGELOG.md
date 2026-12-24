@@ -30,6 +30,12 @@ Sections: ✨ new · 🐛 fixed · 🔒 security · ⚡ performance · 🎨 look
 - An action that creates something runs on an empty table, and no longer needs a row under
   the cursor that it had nothing to do with.
 
+### ✨ New
+
+- The catalog follows `clustermgmt` v4.4 and `security` v4.2. Security Profiles, new in
+  `security` v4.2, is a kind: `:security-profiles`. A Prism Central that serves only the older
+  versions is stepped down to as before, and says the new kind needs `security` v4.2.
+
 ### 🔒 Security
 
 - `--check -c a,b` no longer presents `NUTSH_PASSWORD` to every context it names. The

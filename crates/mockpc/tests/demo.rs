@@ -659,9 +659,9 @@ fn ridge_pins(s: &Store) {
     for (path, want) in [
         ("/prism/v4.4/config/tasks", 5),
         ("/prism/v4.4/config/categories", 4),
-        ("/clustermgmt/v4.3/config/disks", 9),
-        ("/clustermgmt/v4.3/config/host-nics", 6),
-        ("/clustermgmt/v4.3/config/storage-containers", 2),
+        ("/clustermgmt/v4.4/config/disks", 9),
+        ("/clustermgmt/v4.4/config/host-nics", 6),
+        ("/clustermgmt/v4.4/config/storage-containers", 2),
         ("/vmm/v4.3/ahv/config/vm-recovery-points", 2),
         ("/datapolicies/v4.3/config/protection-policies", 3),
         ("/datapolicies/v4.3/config/recovery-plans", 2),

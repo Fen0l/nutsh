@@ -147,14 +147,14 @@ file, cache, logging and pacing in [docs/reference.md](docs/reference.md).
 
 | measure | count | share |
 |---|---:|---:|
-| operations the pinned specs declare | 1023 | |
-| modelled by the catalog | 880 | 86% |
+| operations the pinned specs declare | 1030 | |
+| modelled by the catalog | 883 | 86% |
 | namespaces | 20 | 100% |
-| kinds | 232 | |
-| openable from the palette | 135 | 58% |
+| kinds | 233 | |
+| openable from the palette | 136 | 58% |
 | reached by drilling into a parent | 83 | 36% |
 | need a parameter nutsh cannot supply | 14 | 6% |
-| actions | 478 | |
+| actions | 479 | |
 
 **Depth** - the curated path, and the explorer beneath it.
 
@@ -163,7 +163,7 @@ file, cache, logging and pacing in [docs/reference.md](docs/reference.md).
 | kinds the curated menu opens, every one with hand-picked columns | 74 | 32% |
 | kinds with hand-picked columns, in all | 79 | 34% |
 | kinds with a written detail layout | 12 | 5% |
-| kinds left to the namespace explorer, columns derived from the schema | 153 | 66% |
+| kinds left to the namespace explorer, columns derived from the schema | 154 | 66% |
 
 [docs/coverage.md](docs/coverage.md) breaks this down per namespace.
 <!-- coverage:end -->
