@@ -13,7 +13,7 @@
         "0006237e-c983-e712-0000-00000001c1d0"
       ],
       "versionName": "versionName-faf64603",
-      "versionDescription": "Created from VM: templateName-16f7b451",
+      "versionDescription": "versionDescription-29ba915c",
       "vmSpec": {
         "$objectType": "vmm.v4.ahv.config.Vm",
         "numSockets": 8,
@@ -87,7 +87,7 @@
         "0006237e-c983-e712-0000-00000001c1d0"
       ],
       "versionName": "versionName-8008300e",
-      "versionDescription": "test cloudinit",
+      "versionDescription": "versionDescription-7cdc032e",
       "vmSpec": {
         "$objectType": "vmm.v4.ahv.config.Vm",
         "numSockets": 2,
@@ -178,7 +178,7 @@
         "0006237e-c983-e712-0000-00000001c1d0"
       ],
       "versionName": "versionName-faf64603",
-      "versionDescription": "Created from VM: Template",
+      "versionDescription": "versionDescription-7433f0fe",
       "vmSpec": {
         "$objectType": "vmm.v4.ahv.config.Vm",
         "numSockets": 2,

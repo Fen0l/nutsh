@@ -560,7 +560,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "4e09e74b-6e15-4459-a89b-b4a4e0a4f81e",
     "targetVersion": "N2010121",
-    "deviceId": "PHDW808303TS240E",
+    "deviceId": "deviceId-cea029d8",
     "entityClass": "Host Boot Device - M2 Drives",
     "entityModel": "INTEL SSDSCKJB24",
     "entityType": "FIRMWARE",
@@ -578,7 +578,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "43bc5aae-2ca4-4f9f-a1b8-a1d175ef6a28",
     "targetVersion": "N2010121",
-    "deviceId": "PHDW808303PB240E",
+    "deviceId": "deviceId-48a364eb",
     "entityClass": "Host Boot Device - M2 Drives",
     "entityModel": "INTEL SSDSCKJB24",
     "entityType": "FIRMWARE",
@@ -596,7 +596,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "2d9870ec-ab82-4328-8992-afbe62f54e61",
     "targetVersion": "N2010121",
-    "deviceId": "PHDW808200EG240E",
+    "deviceId": "deviceId-6b9ac927",
     "entityClass": "Host Boot Device - M2 Drives",
     "entityModel": "INTEL SSDSCKJB24",
     "entityType": "FIRMWARE",
@@ -614,7 +614,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "b5ee7d5d-d77f-46cf-bc08-e749cadf2e0d",
     "targetVersion": "N2010121",
-    "deviceId": "PHDW808200HG240E",
+    "deviceId": "deviceId-72b65806",
     "entityClass": "Host Boot Device - M2 Drives",
     "entityModel": "INTEL SSDSCKJB24",
     "entityType": "FIRMWARE",
@@ -632,7 +632,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "0f585e01-fd2b-4daa-9398-878b6b872fcd",
     "targetVersion": "N2010121",
-    "deviceId": "PHDW8083041Q240E",
+    "deviceId": "deviceId-6914c6fe",
     "entityClass": "Host Boot Device - M2 Drives",
     "entityModel": "INTEL SSDSCKJB24",
     "entityType": "FIRMWARE",
@@ -650,7 +650,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "688a4055-7c86-40cb-a0e7-61f68b4842e1",
     "targetVersion": "N2010121",
-    "deviceId": "PHDW808200HM240E",
+    "deviceId": "deviceId-2fd78258",
     "entityClass": "Host Boot Device - M2 Drives",
     "entityModel": "INTEL SSDSCKJB24",
     "entityType": "FIRMWARE",
@@ -1025,7 +1025,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "01a4e73b-814e-459c-9e25-a98c86db9502",
     "targetVersion": "7.6",
-    "deviceId": "lab-mewtwo",
+    "deviceId": "deviceId-374e2484",
     "entityClass": "PC Core Cluster",
     "entityModel": "AOS",
     "entityType": "SOFTWARE",
@@ -1267,7 +1267,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "7b9214db-d75d-4d8d-ba11-566a5318ae23",
     "targetVersion": "GXM5304Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S3F6NX0K502834\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-2eb65bdc\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1275,7 +1275,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S3F6NX0K502834",
+        "value": "value-2eb65bdc",
         "name": "name-6a004807"
       },
       {
@@ -1300,7 +1300,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "0c1958b0-e0fe-4649-9b4e-0b0e797d34de",
     "targetVersion": "GXM5304Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S3F6NX0K501450\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-03f4e4c1\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1308,7 +1308,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S3F6NX0K501450",
+        "value": "value-03f4e4c1",
         "name": "name-6a004807"
       },
       {
@@ -1333,7 +1333,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "c7b4ca87-c62c-4695-9341-cf9224b52a9a",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K509005\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-57a31d26\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1341,7 +1341,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K509005",
+        "value": "value-57a31d26",
         "name": "name-6a004807"
       },
       {
@@ -1366,7 +1366,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "bca3c7ad-9d90-45b4-87e7-44a421662ac1",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K508926\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-41b40a83\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1374,7 +1374,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K508926",
+        "value": "value-41b40a83",
         "name": "name-6a004807"
       },
       {
@@ -1399,7 +1399,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "c097c1da-0017-499f-8440-a1426e35b1cb",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K509024\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-57a951eb\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1407,7 +1407,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K509024",
+        "value": "value-57a951eb",
         "name": "name-6a004807"
       },
       {
@@ -1432,7 +1432,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "029cf47b-6e7f-4dee-89ee-f54b9c210371",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K509007\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-57a319c0\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1440,7 +1440,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K509007",
+        "value": "value-57a319c0",
         "name": "name-6a004807"
       },
       {
@@ -1465,7 +1465,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "bebfc98f-0d7a-45cd-9ad4-d2afb581220b",
     "targetVersion": "GXM5304Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S3F6NX0K502831\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-2eb656c3\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1473,7 +1473,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S3F6NX0K502831",
+        "value": "value-2eb656c3",
         "name": "name-6a004807"
       },
       {
@@ -1498,7 +1498,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "e8b89a56-bbf0-4420-bb02-dcfed1be58bb",
     "targetVersion": "GXM5304Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S3F6NX0K501484\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-03e66e28\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1506,7 +1506,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S3F6NX0K501484",
+        "value": "value-03e66e28",
         "name": "name-6a004807"
       },
       {
@@ -1531,7 +1531,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "ad00d173-4ec3-4534-bce8-d3a6b6e75abf",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K509019\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-57a0f4e7\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1539,7 +1539,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K509019",
+        "value": "value-57a0f4e7",
         "name": "name-6a004807"
       },
       {
@@ -1564,7 +1564,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "3a0a78e4-de76-4c6b-87c7-705004a242c2",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K509026\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-57a95551\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1572,7 +1572,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K509026",
+        "value": "value-57a95551",
         "name": "name-6a004807"
       },
       {
@@ -1597,7 +1597,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "8df18f72-666e-4b5e-bb00-0bdd3c12a275",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K508801\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-3c750c2f\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1605,7 +1605,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K508801",
+        "value": "value-3c750c2f",
         "name": "name-6a004807"
       },
       {
@@ -1630,7 +1630,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "95d6f8f5-6b35-4e4c-aba3-b3ad64a5003d",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K508912\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-41b65158\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1638,7 +1638,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K508912",
+        "value": "value-41b65158",
         "name": "name-6a004807"
       },
       {
@@ -1663,7 +1663,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "5aa88989-d6d3-4e75-8011-6ab2b87f6016",
     "targetVersion": "GXM5304Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S3F6NX0K501478\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-03fa158b\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1671,7 +1671,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S3F6NX0K501478",
+        "value": "value-03fa158b",
         "name": "name-6a004807"
       },
       {
@@ -1696,7 +1696,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "84cc43b4-5e97-42a0-bab8-cccc51b634c6",
     "targetVersion": "GXM5304Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S3F6NX0K501479\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-03fa13d8\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1704,7 +1704,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S3F6NX0K501479",
+        "value": "value-03fa13d8",
         "name": "name-6a004807"
       },
       {
@@ -1729,7 +1729,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "62c9b511-b80a-435b-8b7c-d20e569d95d2",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K508658\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-5a38cbbb\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1737,7 +1737,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K508658",
+        "value": "value-5a38cbbb",
         "name": "name-6a004807"
       },
       {
@@ -1762,7 +1762,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "19b192db-5047-4971-97ec-ecc77e551832",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K508670\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-5a32c171\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1770,7 +1770,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K508670",
+        "value": "value-5a32c171",
         "name": "name-6a004807"
       },
       {
@@ -1795,7 +1795,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "33eb96a6-7777-4054-a69c-aa981c95cfc4",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K508800\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-3c750a7c\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1803,7 +1803,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K508800",
+        "value": "value-3c750a7c",
         "name": "name-6a004807"
       },
       {
@@ -1828,7 +1828,7 @@
     "$objectType": "lifecycle.v4.resources.Entity",
     "extId": "3c9b1ab4-3e01-41b8-8b8d-c4639ae24255",
     "targetVersion": "GXT5404Q",
-    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"S2TVNX0K509025\", \"name-b55c06d6\": 1}",
+    "deviceId": "{\"name-bfe30729\": 6, \"name-6a004807\": \"deviceId-57a95038\", \"name-b55c06d6\": 1}",
     "entityDetails": [
       {
         "value": "6",
@@ -1836,7 +1836,7 @@
         "name": "name-bfe30729"
       },
       {
-        "value": "S2TVNX0K509025",
+        "value": "value-57a95038",
         "name": "name-6a004807"
       },
       {

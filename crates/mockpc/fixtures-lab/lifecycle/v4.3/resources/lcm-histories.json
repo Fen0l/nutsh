@@ -23,7 +23,7 @@
           "entityModel": "File Server",
           "entityType": "SOFTWARE",
           "entityVersion": "5.1.1",
-          "deviceId": "FS",
+          "deviceId": "deviceId-b59ec71e",
           "locationInfo": {
             "uuid": "000623f4-7174-ae2a-0000-00000001c1da",
             "$objectType": "lifecycle.v4.common.LocationInfo",
