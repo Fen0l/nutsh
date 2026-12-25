@@ -43,7 +43,8 @@ enum Command {
     },
     /// Re-apply the recorder's masking to fixtures recorded earlier, in place
     Scrub {
-        /// Files or trees to rewrite; never the curated crates/mockpc/fixtures tree
+        /// Recordings to rewrite (a path inside one names the whole recording); the recordings
+        /// beside them are read, never written
         #[arg(default_value = "crates/mockpc/fixtures-lab")]
         paths: Vec<PathBuf>,
         /// Report what would change and write nothing

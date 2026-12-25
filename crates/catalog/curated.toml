@@ -808,7 +808,7 @@ columns = [
 ]
 
 # Used and free bytes are **not on the entity**: the recording response's `links[]` points at
-# `/clustermgmt/v4.4/stats/storage-containers/{id}`, a separate endpoint this phase does not
+# `/clustermgmt/v4.3/stats/storage-containers/{id}`, a separate endpoint this phase does not
 # call. That is why Capacity says `Max` and not `Used`, and it is the honest answer to "how full
 # is it". Deviation 8: "Reserved (explicit)" and "NFS whitelist inherited" are past
 # `DETAIL_LABEL` (23 characters for the second), so they read "Explicit reserved" and "NFS list
@@ -2328,7 +2328,7 @@ columns = [
 # for ever; `Status` would be worse, since `normalize_status` takes `$UNKNOWN` to `UNKNOWN` and
 # the vocabulary maps that to `Role::Muted`, greying every licence row off a value that says
 # nothing. The seventh slot goes instead to `salesforceLicenseId`, which is filled and distinct
-# on 5/5 (`NUS-PRO-INCLUDED`, `LIC-02558494`) and is the identifier a licence is chased down
+# on 5/5 (`NUS-PRO-INCLUDED`, `LIC-78123456`) and is the identifier a licence is chased down
 # by. The second Prism Central was asked, on 2026-09-10, and it does name a real sub-category:
 # `ADDON`, on 1 of its 5 licences. The column still does not earn the slot back - 9 of the 10
 # licences across the two labs are `$UNKNOWN`, so the column would read `Unknown` nine times

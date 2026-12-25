@@ -754,7 +754,7 @@
     ],
     "sourceClusterUUID": "583a712d-6913-4ff8-9b49-9ffcb9a43d9b",
     "creationTime": "2026-07-17T08:16:49.562463Z",
-    "message": "External state added for cluster lab-mewtwo",
+    "message": "External state added for cluster clusterName-374e2484",
     "clusterUUID": "583a712d-6913-4ff8-9b49-9ffcb9a43d9b",
     "parameters": [
       {
@@ -773,7 +773,7 @@
         "583a712d-6913-4ff8-9b49-9ffcb9a43d9b"
       ]
     },
-    "title": "External state added for cluster lab-mewtwo"
+    "title": "External state added for cluster clusterName-374e2484"
   },
   {
     "$objectType": "monitoring.v4.serviceability.Event",

@@ -78,7 +78,8 @@ it. Three kinds of fixture feed it:
 
 - `crates/mockpc/fixtures/` is curated by hand, to show one shape clearly.
 - `crates/mockpc/fixtures-lab*/` are recordings from real Prism Centrals, redacted on the way
-  in by `cargo xtask record --host PC --username U --kinds vm,cluster`.
+  in by `cargo xtask record --host PC --username U --kinds vm,cluster`. A recording's
+  directory follows the catalog version, while its content stays as it was recorded.
 - `crates/mockpc/fixtures-demo/` is curated too, one directory per built-in site, and embedded
   in the binary: `crates/mockpc/src/demo.rs` lists every file, a test holds the list equal to
   the tree on disk, and `fixtures-demo/README.md` has the rules its names and addresses follow.

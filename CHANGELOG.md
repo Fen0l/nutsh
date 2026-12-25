@@ -55,6 +55,11 @@ Sections: ✨ new · 🐛 fixed · 🔒 security · ⚡ performance · 🎨 look
   that is no longer joined is refused rather than sent to the session.
 - A `[[guardrails]]` rule can raise the confirm an action asks for but no longer lower it:
   `confirm = "yes"` or `"none"` on `delete` still asks for the name.
+- The recorded fixtures no longer spell out a cluster name, two switch names, drive serials
+  and licence identifiers that the recorder had left in event text, in JSON carried as a
+  string and under keys it did not know. Earlier releases and the git history still contain
+  them. They also contain one of the licence identifiers in a comment of
+  `crates/catalog/curated.toml`.
 - Dependencies updated for five advisories: `rustls-webpki` and `webpki-root-certs`
   (distrusted intermediates), `url`, `cookie` and `ctutils`.
 
@@ -69,6 +74,13 @@ Sections: ✨ new · 🐛 fixed · 🔒 security · ⚡ performance · 🎨 look
 - `ctx add --force` keeps the replaced context's skin, as it keeps its read-only setting.
 - An update form opened with one row marked starts from that row's values instead of the
   cursor's, and `esc` on a form opened from the detail pane returns to the pane.
+
+### 📦 Release
+
+- `cargo xtask record` and `cargo xtask scrub` mask a recording as a whole: a value that one
+  document holds hashed is taken out of every other document, across recordings. Licence
+  identifiers are replaced by numbered placeholders. `scrub` accepts recordings only, and two
+  tests fail if a recording spells out a value the recorder would have masked.
 
 ## 0.3.0 - 2026-10-16
 
