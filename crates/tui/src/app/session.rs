@@ -82,6 +82,8 @@ impl App {
             now: config.now,
             palette: None,
             picker: None,
+            picker_row: None,
+            menu_over: Over::NoRow,
             detail: None,
             skins: None,
             activity_view: None,
@@ -189,6 +191,7 @@ impl App {
             tasks: TaskIndex::default(),
             can_i: CanICell::default(),
             quit_asked: false,
+            short: None,
         });
         self.mode = Mode::Table;
         // After the new `Live`, not before: a context switch is somebody being there, and the
@@ -411,7 +414,8 @@ impl App {
         };
         if !row.has_password {
             self.status = Some(format!(
-                "{name}: no stored password; run `nutsh ctx login {name}` first"
+                "{name}: no stored {}; run `nutsh ctx login {name}` first",
+                nutsh_core::contexts::secret_word(self.contexts.auth(name))
             ));
             return false;
         }
@@ -595,7 +599,15 @@ impl App {
         }
         if !notes.is_empty() {
             self.screen.message = Some(notes.join("\n"));
-            self.status = Some(notes.join("; "));
+            // The status is one line, and a line break inside it is not drawn at all: a note
+            // of two lines is joined the way two notes are, so its halves do not run together.
+            self.status = Some(
+                notes
+                    .iter()
+                    .flat_map(|note| note.lines())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            );
         }
         // The peers `:ctx a b` named after the primary, now that there is a session to join.
         for name in std::mem::take(&mut self.pending_peers) {
@@ -670,16 +682,20 @@ impl App {
         if row.has_password {
             self.start_connect(screen::request(&name, None), &row.host);
         } else {
-            // Nothing to connect with: the screen asks for the password rather than failing,
-            // and says why inside the box, which covers the rows the reason would go under.
-            let why = nutsh_core::contexts::no_stored_password(&name);
+            // Nothing to connect with: the screen asks for the password or the key rather
+            // than failing, and says why inside the box, which covers the rows the reason
+            // would go under.
+            let why = nutsh_core::contexts::no_stored_secret(&name, self.contexts.auth(&name));
             self.screen.open_login(name, Some(why));
             self.mode = Mode::Form;
         }
     }
 
     /// The context is gone once `remove` returns `Ok`, so a secret store that could not be
-    /// reached is reported next to the removal rather than instead of it.
+    /// reached is reported next to the removal rather than instead of it. A refusal is shown
+    /// as it came: the one for a context whose created key would stay valid is three lines,
+    /// which is what the message area holds, with the commands first for a terminal too
+    /// short to show all three.
     pub(super) fn remove_context(&mut self, name: &str) {
         let message = match self.contexts.remove(name) {
             Ok(warnings) if warnings.is_empty() => format!("removed {name}"),

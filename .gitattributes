@@ -1,1 +1,5 @@
+# Fixtures are embedded with `include_str!` and snapshots are compared byte for byte, so a
+# checkout that rewrote line endings would change what the tests read.
+* text=auto eol=lf
+
 crates/catalog/src/generated.rs linguist-generated=true -diff

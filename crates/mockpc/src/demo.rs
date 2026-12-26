@@ -55,7 +55,7 @@ pub const DEMO: &[(&str, &str)] = &[
     site!("demo", "prism/v4.4/config/categories.json"),
     site!(
         "demo",
-        "prism/v4.4/config/tasks/ZXJnb24=:7a5c0000-0a01-4000-8000-000000000001/jobs.json"
+        "prism/v4.4/config/tasks/ZXJnb24=%3A7a5c0000-0a01-4000-8000-000000000001/jobs.json"
     ),
     site!("demo", "clustermgmt/v4.4/config/clusters.json"),
     site!("demo", "clustermgmt/v4.4/config/hosts.json"),
@@ -211,7 +211,7 @@ pub const DEMO_DR: &[(&str, &str)] = &[
     site!("demo-dr", "prism/v4.4/config/tasks.json"),
     site!(
         "demo-dr",
-        "prism/v4.4/config/tasks/ZXJnb24=:7a5c0000-0b02-4000-8000-000000000002/jobs.json"
+        "prism/v4.4/config/tasks/ZXJnb24=%3A7a5c0000-0b02-4000-8000-000000000002/jobs.json"
     ),
     site!("demo-dr", "prism/v4.4/config/categories.json"),
     site!("demo-dr", "clustermgmt/v4.4/config/clusters.json"),
@@ -337,7 +337,7 @@ pub fn store(table: &[(&str, &str)], now: SystemTime) -> serde_json::Result<Stor
     let delta = delta_secs(now);
     if delta != 0 {
         for &(path, _) in table {
-            let key = format!("/{}", path.strip_suffix(".json").unwrap_or(path));
+            let key = crate::store::key_of_file(path);
             let mut rows = rows(&store, &key);
             for row in &mut rows {
                 rebase(row, "", delta);

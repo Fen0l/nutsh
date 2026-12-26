@@ -1,13 +1,14 @@
 //! The binary's `Contexts`: config file plus secret store plus the `(env)` target.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures::future::BoxFuture;
-use nutsh_config::{Config, Context, Secrets, valid_name};
+use nutsh_config::{Auth, Config, Context, Secrets, valid_name};
 use nutsh_core::contexts::{
     ConnectRequest, Connected, ContextRow, Contexts, ENV_ROW, Flags, NewContext, Setting,
-    SettingId, no_stored_password,
+    SettingId, key_stays_valid, no_stored_secret, secret_word,
 };
 use nutsh_core::session::{Scope, Session};
 use nutsh_prism::Profile;
@@ -67,6 +68,11 @@ pub(crate) struct CliContexts {
     /// what it selects has to reach the copy the screen lists from.
     pub(crate) selected: Arc<Mutex<Option<String>>>,
     pub(crate) overrides: Overrides,
+    /// What each context's secret is, as the last [`Contexts::list`] read it. The login box
+    /// asks on every frame, and a frame must not read the config file: only the first
+    /// question does, when nothing has listed yet, which is a start that opens straight on
+    /// the box. Shared across clones for the reason `selected` is.
+    auths: Arc<Mutex<Option<HashMap<String, Auth>>>>,
     /// Whether a session opened through this seam gets a cache directory: `cache = true` in
     /// the config file and no `--no-cache`. Off unless [`CliContexts::caching`] turns it on,
     /// so the `ctx` commands - which open a session only to prove a password - read and write
@@ -111,6 +117,7 @@ impl CliContexts {
             env_target,
             selected: Arc::new(Mutex::new(selected)),
             overrides,
+            auths: Arc::default(),
             caching: false,
             cache_max_age: nutsh_core::cache::MAX_AGE,
         }
@@ -195,7 +202,7 @@ impl CliContexts {
     ) -> anyhow::Result<Session> {
         nutsh_core::session::connect(&profile, password, scope, restored)
             .await
-            .map_err(|e| crate::session::advise(e, advice))
+            .map_err(|e| crate::session::advise(e, advice, profile.scheme))
     }
 
     fn stored(&self, name: String) -> anyhow::Result<Prepared> {
@@ -204,7 +211,7 @@ impl CliContexts {
         let profile = self.profile(&ctx)?;
         let password = match self.secrets.get(&Self::key(&profile))? {
             Some((_, p)) => p,
-            None => anyhow::bail!("{}", no_stored_password(&name)),
+            None => anyhow::bail!("{}", no_stored_secret(&name, ctx.auth)),
         };
         Ok(Prepared {
             profile,
@@ -225,14 +232,17 @@ impl CliContexts {
         let profile = self.profile(&ctx)?;
         let key = Self::key(&profile);
         let secrets = self.secrets.clone();
+        let what = secret_word(ctx.auth);
+        let recorded = RecordedKey::of(&self.config_path, &name, &ctx, &key, &secrets);
         Ok(Prepared {
             profile,
             password,
             scope: self.scope(&name, &ctx),
             advice: Some(name),
             after: Some(Box::new(move |p| {
-                store(&secrets, &key, &p)?;
-                Ok(Vec::new())
+                let mut said = store(&secrets, &key, &p, what)?;
+                said.extend(recorded.and_then(|r| r.stored(&p)));
+                Ok(said)
             })),
         })
     }
@@ -290,7 +300,7 @@ impl CliContexts {
                     nutsh_config::save(&path, &cfg)
                         .map_err(|e| anyhow::anyhow!("context {name} was not saved: {e}"))?;
                 }
-                store(&secrets, &key, &p)?;
+                warnings.extend(store(&secrets, &key, &p, secret_word(Auth::Password))?);
                 Ok(warnings)
             })),
         })
@@ -333,12 +343,190 @@ impl CliContexts {
     }
 }
 
-/// One phrasing for a password the store would not take, wherever it happens.
-fn store(secrets: &Secrets, key: &str, password: &str) -> anyhow::Result<()> {
+/// One phrasing for a secret the store would not take, wherever it happens. What comes back
+/// is what the store did beyond storing it, for the screen to show: it cannot print.
+fn store(secrets: &Secrets, key: &str, secret: &str, what: &str) -> anyhow::Result<Vec<String>> {
     secrets
-        .set(key, password)
-        .map_err(|e| anyhow::anyhow!("the password could not be stored: {e}"))?;
-    Ok(())
+        .set(key, secret)
+        .map_err(|e| anyhow::anyhow!("the {what} could not be stored: {e}"))?;
+    Ok(secrets.notices())
+}
+
+/// The key a removed context recorded, which is still valid on its Prism Central.
+pub(crate) struct LeftKey {
+    pub(crate) id: String,
+    pub(crate) username: String,
+    pub(crate) host: String,
+}
+
+/// What removing a context came to.
+pub(crate) struct Removed {
+    /// Where the secret store could not delete the context's secret: places it may remain.
+    pub(crate) warnings: Vec<String>,
+    /// What the secret store deleted beyond the secret it was asked for. Apart from
+    /// `warnings` because those are about a secret that may be left, and a caller says so
+    /// after each; these are whole sentences about something that is gone.
+    pub(crate) notes: Vec<String>,
+    /// What the removed context authenticated with.
+    pub(crate) auth: Auth,
+    pub(crate) key: Option<LeftKey>,
+}
+
+/// A context that records the key `ctx key create` made for it, at the moment another secret
+/// is about to be stored for it. The recorded id is what `ctx key revoke` revokes, so it must
+/// not go on naming a key that is no longer the stored one: the revoke would then take the
+/// wrong key, delete the stored one, and report success.
+pub(crate) struct RecordedKey {
+    path: PathBuf,
+    name: String,
+    host: String,
+    id: String,
+    /// The value stored until now, when the store had one and could be read.
+    previous: Option<String>,
+}
+
+impl RecordedKey {
+    /// `None` for a context that records no key, and when `store_key` is not the context's
+    /// own account: `-u` and `-P` store another account's secret, which says nothing about
+    /// this one's key.
+    pub(crate) fn of(
+        path: &Path,
+        name: &str,
+        ctx: &Context,
+        store_key: &str,
+        secrets: &Secrets,
+    ) -> Option<RecordedKey> {
+        let id = ctx.recorded_key()?.to_string();
+        (store_key == ctx.secret_key()).then(|| RecordedKey {
+            path: path.to_path_buf(),
+            name: name.to_string(),
+            host: ctx.host.clone(),
+            id,
+            previous: secrets.get(store_key).ok().flatten().map(|(_, v)| v),
+        })
+    }
+
+    /// Called once `new` is stored. The same value again changes nothing. Another value means
+    /// the context stops recording the id, and what comes back says which id that was: the
+    /// key it names may still be valid, and this is the last place it is written down.
+    pub(crate) fn stored(self, new: &str) -> Option<String> {
+        let RecordedKey {
+            path,
+            name,
+            host,
+            id,
+            previous,
+        } = self;
+        match previous {
+            Some(p) if p.trim() == new.trim() => None,
+            // Nothing was stored to compare with, as on a second machine the config file was
+            // copied to. The id is kept: dropping it on a guess would orphan the key it names.
+            None => Some(format!(
+                "context {name} still records key {id}; if the API key just stored is a different one, `nutsh ctx key revoke {name} --from CONTEXT` will revoke the recorded key and not this one"
+            )),
+            Some(_) => {
+                let forgotten = nutsh_config::load(&path).and_then(|mut cfg| {
+                    if let Some(ctx) = cfg.contexts.get_mut(&name)
+                        && ctx.key_id.as_deref() == Some(id.as_str())
+                    {
+                        ctx.key_id = None;
+                    }
+                    nutsh_config::save(&path, &cfg)
+                });
+                Some(match forgotten {
+                    Ok(()) => format!(
+                        "context {name} no longer records key {id}: the API key stored now is another one. If key {id} is still valid on {host}, revoke it there"
+                    ),
+                    Err(e) => format!(
+                        "context {name} still records key {id}, which is not the API key stored now, and the config file could not be updated: {e}"
+                    ),
+                })
+            }
+        }
+    }
+}
+
+impl CliContexts {
+    /// Remove a context and its stored secret, unless it records a key made for it: that key
+    /// would stay valid on the Prism Central with nothing left that names it, so the answer
+    /// is [`key_stays_valid`] and nothing is touched. Asked of the file, not of what the
+    /// screen last listed: the refusal is about what is recorded now.
+    pub(crate) fn remove_unless_a_key_stays(&self, name: &str) -> anyhow::Result<Removed> {
+        if name != ENV_ROW
+            && let Some(ctx) = self.load()?.contexts.get(name)
+            && ctx.recorded_key().is_some()
+        {
+            anyhow::bail!(
+                "{}",
+                key_stays_valid(
+                    name,
+                    &ctx.host,
+                    &format!("nutsh ctx remove {name} --keep-key")
+                )
+            );
+        }
+        self.remove_keeping_key(name)
+    }
+
+    /// Remove a context and its stored secret whatever it records. This is the half of
+    /// [`CliContexts::remove_unless_a_key_stays`] that does the work, and the two callers
+    /// that come here instead have either just revoked the key or been told in so many words
+    /// to leave it.
+    pub(crate) fn remove_keeping_key(&self, name: &str) -> anyhow::Result<Removed> {
+        anyhow::ensure!(
+            name != ENV_ROW,
+            "the environment target is not saved and cannot be removed"
+        );
+        let mut cfg = self.load()?;
+        // The secret to drop is the one the saved context declares: an override changes the
+        // account this run uses, not the one the removed context owned.
+        let ctx = cfg.get(name)?.clone();
+        cfg.contexts.remove(name);
+        if cfg.current_context.as_deref() == Some(name) {
+            cfg.current_context = None;
+        }
+        // Save first: a failed save must not leave a context whose secret is gone.
+        nutsh_config::save(&self.config_path, &cfg)?;
+        // A secret is filed by account, not by context. Another context on the same account
+        // still reads this one, and deleting it would log that context out.
+        let shared = still_used_by(&cfg, &ctx.secret_key()).is_some();
+        let warnings = if shared {
+            Vec::new()
+        } else {
+            match self.secrets.delete(&ctx.secret_key()) {
+                Ok(warnings) => warnings,
+                Err(e) => vec![format!(
+                    "could not delete the stored {}: {e}",
+                    secret_word(ctx.auth)
+                )],
+            }
+        };
+        Ok(Removed {
+            warnings,
+            notes: self.secrets.notices(),
+            auth: ctx.auth,
+            key: ctx.recorded_key().map(|id| LeftKey {
+                id: id.to_string(),
+                username: ctx.username.clone(),
+                host: ctx.host.clone(),
+            }),
+        })
+    }
+}
+
+fn auths_of(cfg: &Config) -> HashMap<String, Auth> {
+    cfg.contexts
+        .iter()
+        .map(|(name, ctx)| (name.clone(), ctx.auth))
+        .collect()
+}
+
+/// The first context in `cfg` whose secret is filed under `secret_key`.
+pub(crate) fn still_used_by<'a>(cfg: &'a Config, secret_key: &str) -> Option<&'a str> {
+    cfg.contexts
+        .iter()
+        .find(|(_, c)| c.secret_key() == secret_key)
+        .map(|(name, _)| name.as_str())
 }
 
 impl Contexts for CliContexts {
@@ -359,6 +547,7 @@ impl Contexts for CliContexts {
             });
         }
         let cfg = self.load()?;
+        *self.auths.lock().unwrap_or_else(PoisonError::into_inner) = Some(auths_of(&cfg));
         let current = Self::current_context(selected, &cfg);
         for (name, ctx) in &cfg.contexts {
             // The password column answers "will `Stored` work here", so it asks about the
@@ -446,25 +635,24 @@ impl Contexts for CliContexts {
             Some(name.unwrap_or(ENV_ROW).to_string());
     }
 
+    fn auth(&self, name: &str) -> Auth {
+        let mut auths = self.auths.lock().unwrap_or_else(PoisonError::into_inner);
+        auths
+            .get_or_insert_with(|| self.load().map(|cfg| auths_of(&cfg)).unwrap_or_default())
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+    }
+
     fn remove(&self, name: &str) -> anyhow::Result<Vec<String>> {
-        anyhow::ensure!(
-            name != ENV_ROW,
-            "the environment target is not saved and cannot be removed"
-        );
-        let mut cfg = self.load()?;
-        // The password to drop is the one the saved context declares: an override changes the
-        // account this run uses, not the one the removed context owned.
-        let ctx = cfg.get(name)?.clone();
-        cfg.contexts.remove(name);
-        if cfg.current_context.as_deref() == Some(name) {
-            cfg.current_context = None;
-        }
-        // Save first: a failed save must not leave a context whose password is gone.
-        nutsh_config::save(&self.config_path, &cfg)?;
-        Ok(match self.secrets.delete(&ctx.secret_key()) {
-            Ok(warnings) => warnings,
-            Err(e) => vec![format!("could not delete the stored password: {e}")],
-        })
+        // One list for the screen, which shows what it is given after "removed NAME".
+        let Removed {
+            mut warnings,
+            notes,
+            ..
+        } = self.remove_unless_a_key_stays(name)?;
+        warnings.extend(notes);
+        Ok(warnings)
     }
 
     fn set_skin(&self, name: &str) -> anyhow::Result<()> {
@@ -1127,6 +1315,318 @@ mod tests {
         let cfg = nutsh_config::load(&path).unwrap();
         assert_eq!(cfg.current_context, None);
         assert_eq!(cx.list().unwrap().len(), 1);
+    }
+
+    /// A config with a password context, a key context added by hand and one that records the
+    /// key made for it, none of which is ever connected to.
+    fn with_key_contexts(dir: &std::path::Path) -> PathBuf {
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "[contexts.person]\nhost = \"pc.example.com\"\nusername = \"admin\"\n\
+             [contexts.byhand]\nhost = \"pc.example.com\"\nusername = \"svc-a\"\nauth = \"api-key\"\n\
+             [contexts.made]\nhost = \"pc.example.com\"\nusername = \"svc-b\"\nauth = \"api-key\"\nkey_id = \"11111111-2222-4333-8444-555555555555\"\n",
+        )
+        .unwrap();
+        path
+    }
+
+    /// The door the Contexts screen's delete and `ctx remove` share refuses a context that
+    /// records a created key: the key would stay valid on the Prism Central with nothing left
+    /// that names it. Nothing is written and nothing is deleted, and the refusal names both
+    /// ways on. Only the explicit door removes it, and it hands back which key was left.
+    #[test]
+    fn a_context_that_records_a_created_key_is_not_removed_by_the_shared_door() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = with_key_contexts(dir.path());
+        let cx = CliContexts::new(path.clone(), memory(), None, None, Overrides::default());
+        let stored = nutsh_config::secret_key_for(Auth::ApiKey, "svc-b", "pc.example.com", 9440);
+        cx.secrets.set(&stored, "the-key-value").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+
+        let err = format!("{:#}", cx.remove("made").unwrap_err());
+        assert_eq!(
+            err,
+            nutsh_core::contexts::key_stays_valid(
+                "made",
+                "pc.example.com",
+                "nutsh ctx remove made --keep-key"
+            )
+        );
+        assert!(
+            err.contains("nutsh ctx key revoke made --from CONTEXT"),
+            "{err}"
+        );
+        assert!(
+            !err.contains("the-key-value") && !err.contains("11111111"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert!(cx.secrets.get(&stored).unwrap().is_some());
+
+        // A key context that records no key, and a password context, go as they always did.
+        assert!(cx.remove("byhand").unwrap().is_empty());
+        assert!(cx.remove("person").unwrap().is_empty());
+
+        let removed = cx.remove_keeping_key("made").unwrap();
+        let left = removed.key.expect("the key that was left is named");
+        assert_eq!(left.id, "11111111-2222-4333-8444-555555555555");
+        assert_eq!(
+            (left.username.as_str(), left.host.as_str()),
+            ("svc-b", "pc.example.com")
+        );
+        assert!(removed.auth == Auth::ApiKey && removed.warnings.is_empty());
+        assert!(cx.secrets.get(&stored).unwrap().is_none());
+        assert!(nutsh_config::load(&path).unwrap().contexts.is_empty());
+    }
+
+    /// The Contexts screen's login is the second door a new key comes in by. A context that
+    /// records the key made for it stops recording it once another key is the stored one, and
+    /// says which id that was; the same key again changes nothing.
+    #[test]
+    fn a_login_with_another_key_stops_recording_the_created_one() {
+        const ID: &str = "11111111-2222-4333-8444-555555555555";
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let pc = rt.block_on(MockPc::builder().api_key("the-new-key").start());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let write = || {
+            std::fs::write(
+                &path,
+                format!(
+                    "[contexts.svc]\nhost = \"{}\"\nport = {}\nusername = \"svc-backup\"\nauth = \"api-key\"\nkey_id = \"{ID}\"\n",
+                    pc.host(),
+                    pc.port()
+                ),
+            )
+            .unwrap();
+        };
+        let recorded = || {
+            nutsh_config::load(&path).unwrap().contexts["svc"]
+                .key_id
+                .clone()
+        };
+        let login = |cx: &CliContexts| {
+            rt.block_on(cx.connect(ConnectRequest::Login {
+                name: "svc".into(),
+                password: "the-new-key".into(),
+            }))
+            .unwrap()
+            .warnings
+        };
+        let stored =
+            nutsh_config::secret_key_for(Auth::ApiKey, "svc-backup", &pc.host(), pc.port());
+
+        // The key it was created with is stored, and another one is typed.
+        write();
+        let cx = CliContexts::new(path.clone(), memory(), None, None, plain_http());
+        cx.secrets.set(&stored, "the-created-key").unwrap();
+        let said = login(&cx);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("no longer records") && said[0].contains(ID),
+            "{said:?}"
+        );
+        assert!(said[0].contains(&pc.host()), "{said:?}");
+        assert!(!said[0].contains("the-new-key"), "{said:?}");
+        assert_eq!(recorded(), None);
+        assert_eq!(cx.secrets.get(&stored).unwrap().unwrap().1, "the-new-key");
+
+        // The same key typed again: nothing changes and nothing is said.
+        write();
+        assert!(login(&cx).is_empty());
+        assert_eq!(recorded().as_deref(), Some(ID));
+
+        // Nothing stored to compare with: the id is kept, and the doubt is stated.
+        write();
+        let cx = CliContexts::new(path.clone(), memory(), None, None, plain_http());
+        let said = login(&cx);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("still records") && said[0].contains(ID),
+            "{said:?}"
+        );
+        assert!(
+            said[0].contains("`nutsh ctx key revoke svc --from CONTEXT`"),
+            "the command it names is one that runs: {said:?}"
+        );
+        assert_eq!(recorded().as_deref(), Some(ID));
+    }
+
+    /// The Contexts screen stores and deletes through the same file store as the commands,
+    /// and cannot print. A file under a key's earlier name that goes with the key is in what
+    /// the screen is handed to show, after a login and after a delete alike.
+    #[test]
+    fn the_screen_is_told_when_a_file_under_a_keys_earlier_name_goes() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let pc = rt.block_on(MockPc::builder().api_key("the-key").start());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            format!(
+                "[contexts.svc]\nhost = \"{}\"\nport = {}\nusername = \"svc-backup\"\nauth = \"api-key\"\n",
+                pc.host(),
+                pc.port()
+            ),
+        )
+        .unwrap();
+        let secrets = dir.path().join("secrets");
+        std::fs::create_dir_all(&secrets).unwrap();
+        let earlier = secrets.join(format!("apikey_svc-backup@{}_{}", pc.host(), pc.port()));
+        let files = || Secrets::with(vec![Box::new(nutsh_config::FileStore::new(&secrets))]);
+        let told = |said: Vec<String>| {
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].starts_with("removed "), "{said:?}");
+            assert!(said[0].contains(earlier.to_str().unwrap()), "{said:?}");
+            assert!(
+                said[0].ends_with(
+                    "\nif it held the password of user apikey_svc-backup instead, store that again"
+                ),
+                "{said:?}"
+            );
+            assert!(!said[0].contains("somebodys-password"), "{said:?}");
+        };
+
+        std::fs::write(&earlier, "somebodys-password").unwrap();
+        let cx = CliContexts::new(path.clone(), files(), None, None, plain_http());
+        let connected = rt
+            .block_on(cx.connect(ConnectRequest::Login {
+                name: "svc".into(),
+                password: "the-key".into(),
+            }))
+            .unwrap();
+        assert!(!earlier.exists());
+        told(connected.warnings);
+
+        // The key has its own file now. Without it, the earlier name is the key again.
+        let stored =
+            nutsh_config::secret_key_for(Auth::ApiKey, "svc-backup", &pc.host(), pc.port());
+        std::fs::remove_file(nutsh_config::FileStore::new(&secrets).path_for(&stored)).unwrap();
+        std::fs::write(&earlier, "somebodys-password").unwrap();
+        told(cx.remove("svc").unwrap());
+        assert!(!earlier.exists());
+    }
+
+    /// A `key_id` on a password context is a line somebody typed: `ctx key revoke` refuses
+    /// such a context, so the shared door does not refuse it and point there. It is removed,
+    /// and no key is reported as left.
+    #[test]
+    fn a_key_id_on_a_password_context_is_not_a_recorded_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let write = || {
+            std::fs::write(
+                &path,
+                "[contexts.odd]\nhost = \"pc.example.com\"\nusername = \"bob\"\nkey_id = \"11111111-2222-4333-8444-555555555555\"\n",
+            )
+            .unwrap();
+        };
+        let cx = CliContexts::new(path.clone(), memory(), None, None, Overrides::default());
+        write();
+        assert!(cx.remove("odd").unwrap().is_empty());
+        assert!(nutsh_config::load(&path).unwrap().contexts.is_empty());
+        write();
+        let removed = cx.remove_keeping_key("odd").unwrap();
+        assert!(removed.key.is_none() && removed.auth == Auth::Password);
+        // And a login on it has no recorded key to stop recording.
+        write();
+        let ctx = nutsh_config::load(&path).unwrap().contexts["odd"].clone();
+        assert!(RecordedKey::of(&path, "odd", &ctx, &ctx.secret_key(), &cx.secrets).is_none());
+    }
+
+    /// What the login box asks for is what the last listing read from the file, so that a
+    /// frame never reads it: a key context is asked for a key, and a name nobody listed is
+    /// not guessed at.
+    #[test]
+    fn the_secret_a_context_is_asked_for_follows_its_auth() {
+        let dir = tempfile::tempdir().unwrap();
+        let cx = CliContexts::new(
+            with_key_contexts(dir.path()),
+            memory(),
+            None,
+            None,
+            Overrides::default(),
+        );
+        // Before anything has listed: a start that opens straight on the login box asks
+        // first, and must not be told "password" for a key context.
+        assert_eq!(cx.auth("made"), Auth::ApiKey, "nothing listed yet");
+        cx.list().unwrap();
+        assert_eq!(cx.auth("made"), Auth::ApiKey);
+        assert_eq!(cx.auth("byhand"), Auth::ApiKey);
+        assert_eq!(cx.auth("person"), Auth::Password);
+        assert_eq!(cx.auth(ENV_ROW), Auth::Password);
+        assert_eq!(cx.clone().auth("made"), Auth::ApiKey, "shared with clones");
+
+        // And the reason a key context cannot connect names the key.
+        let err = cx.stored("byhand".into()).err().expect("nothing is stored");
+        assert_eq!(
+            err.to_string(),
+            "no stored API key for byhand; run `nutsh ctx login byhand` or type it here"
+        );
+    }
+
+    /// A secret is filed by account. Removing one of two contexts on an account leaves the
+    /// secret the other still reads; removing the last takes it.
+    #[test]
+    fn removing_a_context_keeps_a_secret_another_context_still_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[contexts.all]\nhost = \"pc.example.com\"\nusername = \"admin\"\n\
+             [contexts.edge]\nhost = \"pc.example.com\"\nusername = \"admin\"\ncluster = \"edge\"\n",
+        )
+        .unwrap();
+        let cx = CliContexts::new(path, memory(), None, None, Overrides::default());
+        let key = secret_key("admin", "pc.example.com", 9440);
+        cx.secrets.set(&key, "secret").unwrap();
+        assert!(cx.remove("edge").unwrap().is_empty());
+        assert!(
+            cx.secrets.get(&key).unwrap().is_some(),
+            "all still reads it"
+        );
+        assert!(cx.remove("all").unwrap().is_empty());
+        assert!(cx.secrets.get(&key).unwrap().is_none());
+    }
+
+    /// A store that cannot delete a key says "API key", not "password".
+    #[test]
+    fn a_key_that_could_not_be_deleted_is_called_a_key() {
+        struct NoDelete;
+        impl nutsh_config::SecretStore for NoDelete {
+            fn name(&self) -> &'static str {
+                "stuck"
+            }
+            fn get(&self, _: &str) -> Result<Option<String>, nutsh_config::ConfigError> {
+                Ok(None)
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), nutsh_config::ConfigError> {
+                Ok(())
+            }
+            fn delete(&self, _: &str) -> Result<(), nutsh_config::ConfigError> {
+                Err(nutsh_config::ConfigError::SecretUnavailable("no".into()))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let cx = CliContexts::new(
+            with_key_contexts(dir.path()),
+            Secrets::with(vec![Box::new(NoDelete)]),
+            None,
+            None,
+            Overrides::default(),
+        );
+        let key = cx.remove("byhand").unwrap();
+        assert_eq!(key.len(), 1);
+        assert!(
+            key[0].starts_with("could not delete the stored API key:"),
+            "{key:?}"
+        );
+        let password = cx.remove("person").unwrap();
+        assert!(
+            password[0].starts_with("could not delete the stored password:"),
+            "{password:?}"
+        );
     }
 
     /// `-u other` makes this run other's session: the password looked up, shown, and sent is

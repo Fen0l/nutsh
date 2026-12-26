@@ -35,8 +35,9 @@ here was recorded from any Prism Central.
 - ExtIds are `XX000000-<site>-4000-8000-0000000000NN`: `XX` is the kind tag from the table
   in `tasks/2026-09-21-nutsh-demo-plan-2a-harbor-estate.md` (not tracked), `<site>` is `0a01`
   for `demo` and `0b02` for `demo-dr`, `NN` the row's ordinal. Tasks are
-  `ZXJnb24=:7a5c0000-<site>-4000-8000-0000000000NN`. Storage containers are keyed by
-  `containerExtId`, buckets by `name`.
+  `ZXJnb24=:7a5c0000-<site>-4000-8000-0000000000NN`, and a directory named after one spells
+  the `:` as `%3A`, upper case and nothing else, because no file name on Windows may hold a
+  colon. Storage containers are keyed by `containerExtId`, buckets by `name`.
 - Every string under a key `extId`, `uuid`, `*ExtId`, `*Uuid`, `*UUID`, and every string inside
   `*ExtIds[]` / `*Uuids[]`, is either the row's own id, the id of a row in the same site, the
   nil UUID `00000000-0000-0000-0000-000000000000` (the Prism Central's "none"), or, under a

@@ -5,11 +5,11 @@ use super::*;
 /// One line of the contexts list. The header goes through it too, so the columns cannot drift
 /// from their titles. `lead` is the three-character selection-and-current marker.
 pub(super) fn context_line(lead: &str, cells: [&str; 7]) -> String {
-    let [name, joined, host, user, cluster, flags, password] = cells;
+    let [name, joined, host, user, cluster, flags, secret] = cells;
     // Every column but the last is cut to its own width: a long host name must not push the
     // user and the flags out from under their headings.
     format!(
-        "{lead}{} {} {} {} {} {} {password}",
+        "{lead}{} {} {} {} {} {} {secret}",
         field(name, 14),
         field(joined, 7),
         field(host, 16),
@@ -81,7 +81,7 @@ pub(super) fn context_lines(s: &contexts::Screen, area: Rect, width: usize) -> V
             &context_line(
                 "   ",
                 [
-                    "NAME", "JOINED", "HOST", "USER", "CLUSTER", "FLAGS", "PASSWORD",
+                    "NAME", "JOINED", "HOST", "USER", "CLUSTER", "FLAGS", "SECRET",
                 ],
             ),
             width,

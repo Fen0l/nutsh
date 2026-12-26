@@ -1,6 +1,6 @@
 //! Developer tasks: `cargo xtask <command>`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
@@ -53,8 +53,14 @@ enum Command {
     },
 }
 
+/// Asked at run time: `cargo run` and `cargo test` say which checkout they were started in,
+/// and a build directory shared between checkouts can hand this one a binary compiled in
+/// another.
 fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    manifest
         .parent()
         .expect("xtask sits in the workspace")
         .to_path_buf()

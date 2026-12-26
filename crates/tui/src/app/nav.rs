@@ -10,6 +10,7 @@ impl App {
     pub(crate) fn close_modals(&mut self) {
         self.palette = None;
         self.picker = None;
+        self.picker_row = None;
         self.skins = None;
         self.settings = None;
         self.menu = None;

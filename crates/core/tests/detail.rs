@@ -594,9 +594,14 @@ fn fixture_entities() -> Vec<(&'static nutsh_catalog::Kind, Vec<Value>)> {
         // four fifths smaller and every assertion below still passing.
         assert!(!files.is_empty(), "{tree} contributed no fixtures");
         for file in files {
+            // With `/` whatever the platform separates a path with: this is compared with an
+            // API path.
             let rest = format!(
                 "/{}",
-                file.strip_prefix(&dir).expect("under the tree").display()
+                file.strip_prefix(&dir)
+                    .expect("under the tree")
+                    .to_string_lossy()
+                    .replace('\\', "/")
             );
             let want = shape(&rest);
             let listed = nutsh_catalog::KINDS

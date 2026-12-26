@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use serde_json::Value;
 
 pub use clock::rfc3339;
-pub use store::Store;
+pub use store::{Store, key_of_file};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordedRequest {

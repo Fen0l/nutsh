@@ -350,8 +350,15 @@ fn cache_info_on_an_empty_state_directory_says_nothing_is_cached() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.starts_with("nothing cached under "), "{stdout}");
-    assert!(stdout.trim_end().ends_with("nutsh/cache"), "{stdout}");
+    let root = stdout
+        .trim_end()
+        .strip_prefix("nothing cached under ")
+        .unwrap_or_else(|| panic!("{stdout}"));
+    // Component by component: the separator is the platform's, and a `/` is not it everywhere.
+    assert!(
+        std::path::Path::new(root).ends_with("nutsh/cache"),
+        "{stdout}"
+    );
 }
 
 /// `completions <shell>` prints the script that wires the shell back to this binary; a shell

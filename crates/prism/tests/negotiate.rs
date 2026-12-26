@@ -345,7 +345,7 @@ async fn a_served_namespace_that_lacks_one_kind_is_still_pinned() {
                 && k.is_top_level()
                 && k.list_params.limit
                 && !k.list_params.required
-                && k.served_at("v4.3")
+                && k.served_at("v4.4")
         })
         .collect();
     candidates.sort_by_key(|k| (k.list_path.len(), k.list_path));

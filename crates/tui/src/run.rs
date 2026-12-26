@@ -145,7 +145,38 @@ fn restore_on_signal() {
     }
 }
 
-#[cfg(not(unix))]
+/// The same hand-back for the console events Windows ends a process with: the window closed,
+/// `ctrl-break`, a logoff, a shutdown. `ctrl-c` is listed for the same reason `SIGINT` is
+/// above - raw mode makes it a key, so one that arrives as an event came from outside.
+#[cfg(windows)]
+fn restore_on_signal() {
+    use tokio::signal::windows;
+
+    /// The status Windows itself gives a process that a console event ended.
+    const STATUS_CONTROL_C_EXIT: i32 = 0xC000_013A_u32 as i32;
+
+    // Each constructor returns its own listener type, so the task is written once here.
+    macro_rules! on {
+        ($listen:expr) => {
+            // An event that cannot be listened for is not worth refusing to start over.
+            if let Ok(mut events) = $listen {
+                tokio::spawn(async move {
+                    if events.recv().await.is_some() {
+                        restore();
+                        std::process::exit(STATUS_CONTROL_C_EXIT);
+                    }
+                });
+            }
+        };
+    }
+    on!(windows::ctrl_c());
+    on!(windows::ctrl_break());
+    on!(windows::ctrl_close());
+    on!(windows::ctrl_logoff());
+    on!(windows::ctrl_shutdown());
+}
+
+#[cfg(not(any(unix, windows)))]
 fn restore_on_signal() {}
 
 /// Runs `app` on the real terminal until it quits. The terminal is restored on every exit

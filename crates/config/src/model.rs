@@ -355,12 +355,32 @@ impl Context {
     pub fn secret_key(&self) -> String {
         secret_key_for(self.auth, &self.username, &self.host, self.port)
     }
+
+    /// The id of the key `ctx key create` made for this context, when it is a context that
+    /// authenticates with a key. Everything that asks "does a key stay valid if this context
+    /// goes" asks here and not `key_id`: a `key_id` on a password context is a line somebody
+    /// typed, and `ctx key revoke` refuses such a context, so a remove that refused it too
+    /// would point at a door that does not open.
+    pub fn recorded_key(&self) -> Option<&str> {
+        match self.auth {
+            Auth::ApiKey => self.key_id.as_deref(),
+            Auth::Password => None,
+        }
+    }
 }
 
 /// Account under which a password is stored: `user@host:port`. Callers that let flags override
 /// a context's username or port must key off the effective values, not the stored ones.
+/// A user name that spells the prefix an API key is stored under gets one of its own, so the
+/// two are one entry in no store; and so does a name that spells that second prefix, so that
+/// no two user names are one entry either.
 pub fn secret_key(username: &str, host: &str, port: u16) -> String {
-    format!("{username}@{host}:{port}")
+    let key = format!("{username}@{host}:{port}");
+    if key.starts_with("apikey:") || key.starts_with("password:") {
+        format!("password:{key}")
+    } else {
+        key
+    }
 }
 
 /// Account under which a secret of this kind is stored. A key is kept apart from a password
