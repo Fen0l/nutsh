@@ -166,6 +166,12 @@ impl App {
         // at all: `a` means the same here as on the table, on the row this pane is over. The
         // pane binds no `a`, so nothing is being shadowed.
         if key == Key::Char('a') {
+            // A document an action answered with is over no row, and the table's cursor row
+            // behind it is not what this pane is showing.
+            if self.detail.as_ref().is_some_and(|d| d.key.is_none()) {
+                self.status = Some("this pane is over no row: esc, then a".into());
+                return;
+            }
             self.open_menu();
             return;
         }
@@ -250,7 +256,11 @@ impl App {
     /// and the two must be given the same rows.
     pub fn detail_actions(&self) -> Vec<menu::Row> {
         match self.detail.as_ref() {
-            Some(detail) if detail.key.is_some() => self.entity_action_rows(),
+            Some(detail) if detail.key.is_some() => {
+                // Greyed for the pane's own row: the marks and the table's cursor are about
+                // other rows, and `a` here does not run on them.
+                self.entity_action_rows(self.pane_anchor().as_ref())
+            }
             _ => Vec::new(),
         }
     }

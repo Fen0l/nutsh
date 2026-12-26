@@ -1,0 +1,24 @@
+---
+source: crates/tui/tests/security_profiles.rs
+expression: "app.snapshot(120, 20).unwrap()"
+---
+╭ nutsh ─────────────────────────────────────────────────────────────────────────────────────╮
+│Context:    -                                                    ⏎ drill        y detail    │       clusters 2  hosts 4
+│PC:         127.0.0.1:PORT  pc.7.6                              S sort         w wide      │       vms 12  on/off 10/2
+│Cluster:    <all>                                               ←→ columns     ^r refresh   │           alerts ⚠ 3  ✖ 2
+│Kind:       security › Security Profiles                        ^t every       ^x stop      │         tasks ▶ 2 running
+│Count:      2                                                    a actions     ^c quit      │
+╰────────────────────────────────────────────────────────────────────────────────────────────╯           v0.3.0 · pc.7.6
+╭ nutsh ────────── ↑23 ╮╭ Security Profiles [2] ───────────────────────────────────────────────────────────────────────╮
+│  ▸ opsmgmt           ││  CLUSTER                                                                   PROFILE   FAILURES│
+│  ▸ prism             ││▌ harbor-prod                                                               Elevated  -       │
+│  ▾ security          ││  harbor-edge╭ confirm ────────────────────────────────────────────────────────╮dard  -       │
+│      Credentials     ││             │ Change cluster security profile harbor-prod? [y/N]              │              │
+│    • Security Pro [2]││             │   Profile: STRICT (now ELEVATED)                                │              │
+│      Security Summari││             │   paced at 1 per 60 s: anything past that waits its turn        │              │
+│      Stig Summaries  ││             ╰─────────────────────────────────────────────────────────────────╯              │
+│      Stigs           ││                                                                                              │
+│      Vulnerabilities ││                                                                                              │
+╰────────────────── ↓4 ╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+ y run  any other key cancels
+[meter]          ● live

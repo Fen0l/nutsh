@@ -1,0 +1,18 @@
+---
+source: crates/tui/tests/security_profiles.rs
+expression: "app.snapshot(140, 14).unwrap()"
+---
+╭ nutsh ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│Context:    -                                                                        ⏎ drill        y detail    │       clusters 2  hosts 4
+│PC:         127.0.0.1:PORT  pc.7.6                                                  S sort         w wide      │       vms 12  on/off 10/2
+│Cluster:    <all>                                                                   ←→ columns     ^r refresh   │           alerts ⚠ 3  ✖ 2
+│Kind:       security › Security Profiles                                            ^t every       ^x stop      │         tasks ▶ 2 running
+│Count:      1                                                                        a actions     ^c quit      │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯           v0.3.0 · pc.7.6
+╭ nutsh ────────── ↑26 ╮╭ Security Profiles [1] ───────────────────────────────────────────────────────────────────────────────────────────╮
+│      Credentials     ││  CLUSTER                                                                                       PROFILE   FAILURES│
+│    • Security Pro [1]││▌ harbor-prod                                                                                   Standard  1       │
+│      Security Summari││                                                                                                                  │
+╰────────────────── ↓7 ╯╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ :palette  ^b:menu  ⇥:focus  /:filter  a:actions  ⏎:drill  esc:menu  ?:help
+[meter]          ● live

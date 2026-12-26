@@ -277,3 +277,38 @@ async fn an_endpoint_is_paced_by_the_tier_that_endpoint_advertised() {
         }
     );
 }
+
+/// A Prism Central pinned at an older version is paced at that version's tier.
+///
+/// The catalog is generated from the newest spec, and `security.report.Vulnerability` is the
+/// kind whose list tier that spec widened: three a second at security v4.1, seven at v4.2. The
+/// operation's budget is seeded from the catalog before any answer has advertised a tier, and
+/// a header may only tighten it afterwards, so the seed is the whole of the pacing for a Prism
+/// Central that states no per-endpoint tier - which is what this one does. The host bucket's
+/// own start would hide a looser seed from a timing test, so the tier itself is read.
+#[tokio::test]
+async fn a_stepped_down_prism_central_is_paced_at_its_own_versions_tier() {
+    let pc = MockPc::builder()
+        .serve_versions("security", &["v4.1", "v4.0"])
+        .no_rate_limit_headers()
+        .start()
+        .await;
+    let c = Client::connect(&profile(&pc), "secret").unwrap();
+    c.negotiate().await.unwrap();
+    let vulnerabilities = kind("security.report.Vulnerability").unwrap();
+    assert_eq!(vulnerabilities.version, "v4.2", "generated from the newer");
+    assert_eq!(vulnerabilities.since, "v4.1", "and served by the older");
+    let _ = c
+        .list_page(vulnerabilities, 0, &ListOptions::default())
+        .await;
+    let sent = pc.requests_to("/security/v4.1/report/vulnerabilities");
+    assert_eq!(sent.len(), 1, "the list went out at the pinned version");
+    assert_eq!(
+        c.bucket_limit("GET", vulnerabilities.list_path),
+        Some(RateLimit {
+            count: 3,
+            per_secs: 1
+        }),
+        "what specs/security/v4.1.yaml declares for this list, not the v4.2 tier"
+    );
+}

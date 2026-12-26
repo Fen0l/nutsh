@@ -100,7 +100,7 @@ Entries the Prism Central does not serve are greyed, not hidden, and say why. `:
 | <kbd>Y</kbd> <kbd>J</kbd> | switch to the raw YAML or JSON |
 | <kbd>j</kbd> <kbd>k</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>g</kbd> <kbd>G</kbd> | scroll |
 | <kbd>w</kbd> | watch this row: polled at the advertised tier's rhythm, a value that changed lit for three seconds; again to stop |
-| <kbd>a</kbd> | actions for this resource |
+| <kbd>a</kbd> | actions for this resource: they run on this row and leave the marks alone |
 | <kbd>ctrl-t</kbd> | how often the underlying view polls |
 | <kbd>?</kbd> | help |
 | <kbd>esc</kbd> | back to the table |
@@ -125,6 +125,7 @@ values: `:ctx ` offers your contexts, `:skin ` your skins. History survives a re
 
 <kbd>a</kbd> on a row lists what this kind can do, with the key that reaches each action
 directly from the table in brackets. What you are not allowed to do is greyed, with the reason.
+With nothing marked the menu keeps the row it was opened on, even if the table moves under it.
 Below a rule, every remaining operation the API declares, by its raw name.
 
 | Key | Action |
@@ -183,7 +184,7 @@ refuses all of them before anything reaches the wire.
 | <kbd>⏎</kbd> | connect to the selected context |
 | <kbd>space</kbd> | read the selected context beside the session, or stop; the JOINED column reads `[x]` |
 | <kbd>a</kbd> | add a context |
-| <kbd>l</kbd> | log in: asks for the password once, checks it, stores it |
+| <kbd>l</kbd> | log in: asks for the password, or the API key of an `api-key` context, once, checks it, stores it |
 | <kbd>d</kbd> | remove a context; asks for a <kbd>y</kbd> |
 | <kbd>ctrl-r</kbd> | reload the config file |
 | <kbd>esc</kbd> | back to the table |
@@ -191,7 +192,13 @@ refuses all of them before anything reaches the wire.
 
 The add form takes name, host, port, username, password, an optional cluster, and the
 insecure and read-only switches; read-only starts ticked. <kbd>⇥</kbd> moves between fields, <kbd>space</kbd> toggles a
-switch, <kbd>⏎</kbd> submits.
+switch, <kbd>⏎</kbd> submits. The form adds password contexts; a context that uses an API key
+is added with `nutsh ctx add --auth api-key` or `nutsh ctx key create`.
+
+The SECRET column reads `stored` when the context's password or API key is stored. Removing a
+context that records a key made by `nutsh ctx key create` is refused, because the key would stay
+valid on the Prism Central. The message gives the two ways forward, commands first: `nutsh ctx key
+revoke`, or `nutsh ctx remove NAME --keep-key`.
 
 In `nutsh demo` the screen is the demo's own: <kbd>a</kbd> adds a row to the demo's temporary
 file, which is removed on exit, and only a loopback host is accepted; <kbd>l</kbd> logs in

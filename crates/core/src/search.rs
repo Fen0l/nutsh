@@ -534,7 +534,7 @@ mod tests {
     /// substring, which is the better answer for each of them.
     #[test]
     fn only_digits_and_dots_are_read_as_octets() {
-        assert!(Dotted::parse("10.12").is_some());
+        assert!(Dotted::parse("192.0").is_some());
         assert!(Dotted::parse("10.").is_some());
         assert!(Dotted::parse("10").is_none(), "no dot, no octets");
         assert!(Dotted::parse("v1.2").is_none(), "a letter is not an octet");
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn an_address_asks_only_the_kinds_that_keep_one_and_sends_no_filter() {
-        let plan = plan(&Query::new("10.12.54"));
+        let plan = plan(&Query::new("192.0.2"));
         assert!(
             plan.iter().all(|a| a.filter.is_none()),
             "no kind worth asking will filter on an address"
@@ -606,7 +606,7 @@ mod tests {
             Some("startswith(name,'web')".into())
         );
         // An address names no field any of these endpoints will filter on.
-        assert_eq!(odata(vm, &Query::new("10.12.54")), None);
+        assert_eq!(odata(vm, &Query::new("192.0.2")), None);
         // Nothing typed is every row, which is a list and not a filter.
         assert_eq!(odata(vm, &Query::new("")), None);
     }

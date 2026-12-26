@@ -9,9 +9,12 @@ on:
 permissions:
   contents: read
 
+# A pull request keeps only its newest run. A push to main keeps every run: the group is the
+# commit there, because a shared group drops an older run that is still queued even with
+# cancel-in-progress off, and each commit on main needs a result of its own.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -36,6 +39,11 @@ jobs:
         run: |
           cargo xtask gen-catalog
           git diff --exit-code -- crates/catalog/src/generated.rs
+      # gen-coverage reads the catalog, so it runs second. Same two halves as `make drift`.
+      - name: Coverage tables are up to date
+        run: |
+          cargo xtask gen-coverage
+          git diff --exit-code -- README.md docs/coverage.md
       - name: Release workflow matches its config
         run: |
           curl --proto '=https' --tlsv1.2 -LsSf \

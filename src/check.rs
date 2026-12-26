@@ -28,12 +28,16 @@ pub(crate) fn run(
         // another account, and is read from the store like any context nobody named a secret
         // for: handing it this one would disclose it to a host it was never meant for, and
         // cost that account a failed authentication.
-        let named = if i == 0 {
-            from_env.for_scheme(target.profile.scheme)
+        let secrets = Secrets::default_stores();
+        let password = if i == 0 {
+            session::password(
+                &target,
+                from_env.for_scheme(target.profile.scheme),
+                &secrets,
+            )?
         } else {
-            None
+            session::peer_password(&target, &secrets)?
         };
-        let password = session::password(&target, named, &Secrets::default_stores())?;
         let code = rt.block_on(async {
             let session = session::connect(target, &password, None).await?;
             let mut out = std::io::stdout().lock();

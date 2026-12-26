@@ -82,27 +82,30 @@ pub(crate) fn scheme_of(auth: nutsh_config::Auth) -> Scheme {
 
 /// The account a profile's secret is stored under: the *effective* account, and its scheme.
 pub(crate) fn store_key(profile: &Profile) -> String {
-    let auth = match profile.scheme {
+    nutsh_config::secret_key_for(
+        auth_of(profile.scheme),
+        &profile.username,
+        &profile.host,
+        profile.port,
+    )
+}
+
+/// What a profile's secret is, in the config file's terms.
+pub(crate) fn auth_of(scheme: Scheme) -> nutsh_config::Auth {
+    match scheme {
         Scheme::Basic => nutsh_config::Auth::Password,
         Scheme::ApiKey => nutsh_config::Auth::ApiKey,
-    };
-    nutsh_config::secret_key_for(auth, &profile.username, &profile.host, profile.port)
+    }
 }
 
 /// What a secret is called when a person is asked for it or told about it.
 pub(crate) fn secret_word(scheme: Scheme) -> &'static str {
-    match scheme {
-        Scheme::Basic => "password",
-        Scheme::ApiKey => "API key",
-    }
+    nutsh_core::contexts::secret_word(auth_of(scheme))
 }
 
 /// The variable that carries a secret of this scheme.
 pub(crate) fn env_name(scheme: Scheme) -> &'static str {
-    match scheme {
-        Scheme::Basic => "NUTSH_PASSWORD",
-        Scheme::ApiKey => "NUTSH_API_KEY",
-    }
+    nutsh_core::contexts::secret_env(auth_of(scheme))
 }
 
 /// The secrets the environment carried, already scrubbed from it. Two variables rather than
@@ -184,6 +187,23 @@ pub(crate) fn password(
     from_env: Option<String>,
     secrets: &Secrets,
 ) -> anyhow::Result<String> {
+    ask(target, from_env, secrets, false)
+}
+
+/// [`password`] for a context named beside the session's, as in `-c lab,dr`. The
+/// environment's secret is the first context's alone and is never offered to this one, so
+/// the advice for a missing secret does not name the variable as a way out: it may well be
+/// set, and setting it is exactly what does not help here.
+pub(crate) fn peer_password(target: &Target, secrets: &Secrets) -> anyhow::Result<String> {
+    ask(target, None, secrets, true)
+}
+
+fn ask(
+    target: &Target,
+    from_env: Option<String>,
+    secrets: &Secrets,
+    peer: bool,
+) -> anyhow::Result<String> {
     let stored = stored_password(target, from_env, secrets);
     if let Some(p) = stored.password {
         return Ok(p);
@@ -192,11 +212,16 @@ pub(crate) fn password(
         if let Some(e) = stored.error {
             bail!("{e}");
         }
+        let (what, env) = (
+            secret_word(target.profile.scheme),
+            env_name(target.profile.scheme),
+        );
         match &target.context {
+            Some(c) if peer => bail!(
+                "no stored {what} for context {c} and stdin is not a terminal; run `nutsh ctx login {c}` ({env} is read for the first context only)"
+            ),
             Some(c) => bail!(
-                "no stored {} for context {c} and stdin is not a terminal; run `nutsh ctx login {c}` or set {}",
-                secret_word(target.profile.scheme),
-                env_name(target.profile.scheme)
+                "no stored {what} for context {c} and stdin is not a terminal; run `nutsh ctx login {c}` or set {env}"
             ),
             None => bail!("no password: set NUTSH_PASSWORD or run interactively"),
         }
@@ -221,21 +246,25 @@ pub(crate) fn prompt_password(profile: &Profile) -> anyhow::Result<String> {
 }
 
 /// Advice for a failed [`nutsh_core::session::connect`], matching what the CLI has always
-/// said: a stale stored password names `ctx login`; a cluster pin that cannot be settled names
+/// said: a stale stored secret names `ctx login`; a cluster pin that cannot be settled names
 /// the context that pins it, since that is what has to change; a rejected certificate names
-/// the fix.
-pub(crate) fn advise(e: nutsh_core::session::ConnectError, context: Option<&str>) -> anyhow::Error {
+/// the fix. `scheme` is what was presented, so a refused key is not called a password.
+pub(crate) fn advise(
+    e: nutsh_core::session::ConnectError,
+    context: Option<&str>,
+    scheme: Scheme,
+) -> anyhow::Error {
     use nutsh_core::session::ConnectError;
     match e {
-        ConnectError::Negotiate(e) => annotate(e, context),
+        ConnectError::Negotiate(e) => annotate(e, context, scheme),
         ConnectError::Cluster { name, error } => match (&error, context) {
             (PrismError::Unresolved(_) | PrismError::Ambiguous(_), Some(c)) => {
                 let hint = format!(
                     "context {c} pins cluster {name:?}; change it with `nutsh ctx add {c} --cluster <name> --force`"
                 );
-                annotate(error, context).context(hint)
+                annotate(error, context, scheme).context(hint)
             }
-            _ => annotate(error, context),
+            _ => annotate(error, context, scheme),
         },
     }
 }
@@ -255,13 +284,16 @@ pub(crate) async fn connect(
     };
     nutsh_core::session::connect(&target.profile, password, scope, restored)
         .await
-        .map_err(|e| advise(e, target.context.as_deref()))
+        .map_err(|e| advise(e, target.context.as_deref(), target.profile.scheme))
 }
 
-pub(crate) fn annotate(e: PrismError, context: Option<&str>) -> anyhow::Error {
+pub(crate) fn annotate(e: PrismError, context: Option<&str>, scheme: Scheme) -> anyhow::Error {
     match (&e, context) {
         (PrismError::Auth, Some(c)) => {
-            anyhow::anyhow!("stored password for {c} rejected; run `nutsh ctx login {c}`")
+            anyhow::anyhow!(
+                "stored {} for {c} rejected; run `nutsh ctx login {c}`",
+                secret_word(scheme)
+            )
         }
         (PrismError::Certificate { reason, .. }, _) => {
             let advice = certificate_advice(reason, context);
@@ -311,7 +343,11 @@ mod tests {
     fn ca_certificate_advice_rules_out_ca_bundle_and_names_the_context() {
         let text = format!(
             "{:#}",
-            annotate(rejected(CertificateReason::CaUsedAsEndEntity), Some("lab"))
+            annotate(
+                rejected(CertificateReason::CaUsedAsEndEntity),
+                Some("lab"),
+                Scheme::Basic
+            )
         );
         assert!(
             text.starts_with(
@@ -330,7 +366,11 @@ mod tests {
     fn unknown_issuer_advice_offers_ca_bundle_then_insecure() {
         let text = format!(
             "{:#}",
-            annotate(rejected(CertificateReason::UnknownIssuer), None)
+            annotate(
+                rejected(CertificateReason::UnknownIssuer),
+                None,
+                Scheme::Basic
+            )
         );
         assert!(text.contains("--ca-bundle <pem>"), "{text}");
         assert!(
@@ -348,7 +388,7 @@ mod tests {
             name: "nope".into(),
             error: PrismError::Unresolved("cluster \"nope\" not found; known: prod".into()),
         };
-        let text = format!("{:#}", advise(unresolved(), Some("lab")));
+        let text = format!("{:#}", advise(unresolved(), Some("lab"), Scheme::Basic));
         assert!(text.contains("context lab pins cluster \"nope\""), "{text}");
         assert!(
             text.contains("`nutsh ctx add lab --cluster <name> --force`"),
@@ -358,7 +398,7 @@ mod tests {
 
         // Nothing pins anything when the cluster came from a flag, so there is no repin to
         // advise: the error stands on its own.
-        let text = format!("{:#}", advise(unresolved(), None));
+        let text = format!("{:#}", advise(unresolved(), None, Scheme::Basic));
         assert!(!text.contains("pins cluster"), "{text}");
     }
 
@@ -369,21 +409,43 @@ mod tests {
             "{:#}",
             advise(
                 nutsh_core::session::ConnectError::Negotiate(PrismError::Auth),
-                Some("lab")
+                Some("lab"),
+                Scheme::Basic
             )
         );
         assert_eq!(
             text,
-            format!("{:#}", annotate(PrismError::Auth, Some("lab")))
+            format!(
+                "{:#}",
+                annotate(PrismError::Auth, Some("lab"), Scheme::Basic)
+            )
         );
         assert!(text.contains("`nutsh ctx login lab`"), "{text}");
+    }
+
+    /// What was refused is named for what it is: a key context never sent a password.
+    #[test]
+    fn a_refused_credential_is_called_what_it_is() {
+        let said = |scheme| format!("{:#}", annotate(PrismError::Auth, Some("lab"), scheme));
+        assert_eq!(
+            said(Scheme::Basic),
+            "stored password for lab rejected; run `nutsh ctx login lab`"
+        );
+        assert_eq!(
+            said(Scheme::ApiKey),
+            "stored API key for lab rejected; run `nutsh ctx login lab`"
+        );
     }
 
     #[test]
     fn other_errors_pass_through_unchanged() {
         let text = format!(
             "{:#}",
-            annotate(PrismError::Forbidden("x".into()), Some("lab"))
+            annotate(
+                PrismError::Forbidden("x".into()),
+                Some("lab"),
+                Scheme::Basic
+            )
         );
         assert_eq!(text, "forbidden (HTTP 403): x");
     }

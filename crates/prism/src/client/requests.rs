@@ -323,8 +323,8 @@ impl Client {
         let parents: Vec<&str> = parents.iter().map(String::as_str).collect();
         let path = scoped_path(kind, template, &parents, Some(ext_id))?;
         let path = self.pinned_path_for(kind, &path);
-        // The kind's tier is the list GET's; the catalog declares no separate one for the
-        // read, and it is the closest budget there is.
+        // The kind's one tier: the generator holds it to this read as well as to the list,
+        // in every version that can be pinned, so it is never looser than this operation's own.
         let (status, headers, body) = self
             .send(
                 &HttpMethod::GET,

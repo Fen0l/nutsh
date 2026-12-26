@@ -144,43 +144,50 @@ pub(super) fn draw_menu(app: &App, f: &mut Frame, body: Rect) {
     );
 }
 
-/// The prompt, the rows a bulk action would touch, and - for a type-name confirm - what has
-/// been typed towards the phrase it wants.
+/// The prompt, what an edit sends, the rows a bulk action would touch, and - for a type-name
+/// confirm - what has been typed towards the phrase it wants. [`confirm_box::parts`] decides
+/// which of those the body has rows for.
 pub(super) fn draw_confirm(app: &App, f: &mut Frame, body: Rect) {
     let Some(c) = &app.confirm else {
         return;
     };
-    let rows = 1 + c.names.len() + usize::from(c.more > 0) + usize::from(c.expect.is_some());
-    let area = dialog_area(body, rows, DIALOG_PERCENT, CONFIRM_WIDTH);
-    clear_region(f, area);
+    // Wide enough for the prompt where the body is: the end of it is how the box is answered.
     // Two for the border and two for the padding the block adds.
+    let prompt = u16::try_from(c.prompt.width())
+        .unwrap_or(u16::MAX)
+        .saturating_add(4);
+    let area = dialog_area(
+        body,
+        confirm_box::wanted(c),
+        DIALOG_PERCENT,
+        CONFIRM_WIDTH.max(prompt),
+    );
+    clear_region(f, area);
     let room = usize::from(area.width.saturating_sub(4));
-    let mut lines = vec![Line::from(Span::styled(
-        cut(&c.prompt, room),
-        Style::default().fg(theme::text()),
-    ))];
-    lines.extend(c.names.iter().map(|name| {
-        Line::from(Span::styled(
-            format!("  {}", cut(name, room.saturating_sub(2))),
-            theme::dim(),
-        ))
-    }));
-    if c.more > 0 {
-        lines.push(Line::from(Span::styled(
-            format!("  … and {} more", c.more),
-            theme::dim(),
-        )));
-    }
-    if c.expect.is_some() {
-        lines.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(
-                cut(&c.input, room.saturating_sub(3)),
-                Style::default().fg(theme::text()),
-            ),
-            Span::styled("█", Style::default().fg(theme::mauve())),
-        ]));
-    }
+    let rows = usize::from(area.height.saturating_sub(2));
+    let lines: Vec<Line> = confirm_box::parts(c, rows, room)
+        .into_iter()
+        .map(|part| match part {
+            confirm_box::Part::Prompt(text) => {
+                Line::from(Span::styled(text, Style::default().fg(theme::text())))
+            }
+            // What is being agreed to, directly under the question: an edit is confirmed
+            // against the values it sends, not against the name of the form that collected
+            // them.
+            confirm_box::Part::Change(text) => Line::from(Span::styled(
+                format!("  {text}"),
+                Style::default().fg(theme::peach()),
+            )),
+            confirm_box::Part::Aside(text) => {
+                Line::from(Span::styled(format!("  {text}"), theme::dim()))
+            }
+            confirm_box::Part::Input(text) => Line::from(vec![
+                Span::raw("  "),
+                Span::styled(text, Style::default().fg(theme::text())),
+                Span::styled("█", Style::default().fg(theme::mauve())),
+            ]),
+        })
+        .collect();
     f.render_widget(
         Paragraph::new(lines).block(
             Block::default()

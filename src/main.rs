@@ -423,14 +423,19 @@ fn validate_guardrails() -> anyhow::Result<()> {
 }
 
 /// Takes `NUTSH_PASSWORD` and `NUTSH_API_KEY` out of this process's environment, so that child
-/// processes do not inherit them, and returns them. `None` means the caller should look elsewhere; a value that is
-/// not UTF-8 is an error rather than a silent fall-through.
+/// processes do not inherit them, and returns them. `None` means the caller should look
+/// elsewhere; a value that is not UTF-8 is an error rather than a silent fall-through.
+///
+/// A variable that is set and empty is one a script failed to fill, not a credential. Taking
+/// it as one would hide a stored secret that works and present nothing in its place, which
+/// the Prism Central counts as a failed authentication. A key is trimmed before it is sent,
+/// so a blank one is empty too.
 ///
 /// Must be called from the top of `main`, before the runtime or any other thread exists.
 fn env_secrets() -> anyhow::Result<session::FromEnv> {
     Ok(session::FromEnv {
-        password: take_env("NUTSH_PASSWORD")?,
-        api_key: take_env("NUTSH_API_KEY")?,
+        password: take_env("NUTSH_PASSWORD")?.filter(|p| !p.is_empty()),
+        api_key: take_env("NUTSH_API_KEY")?.filter(|k| !k.trim().is_empty()),
     })
 }
 

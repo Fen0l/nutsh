@@ -6,12 +6,33 @@ paths:
   /three/v4.2/config/bolts:
     get:
       operationId: listBolts
+      x-rate-limit:
+      - type: xsmall
+        count: 7
+        timeUnit: seconds
+      - type: xlarge
+        count: 10
+        timeUnit: seconds
   /three/v4.2/config/nuts:
     get:
       operationId: listNuts
+      x-rate-limit:
+      - type: xsmall
+        count: 2
+        timeUnit: seconds
+      - type: xlarge
+        count: 10
+        timeUnit: seconds
   /three/v4.2/config/washers:
     get:
       operationId: listWashers
   /three/v4.2/config/bolts/{extId}:
     get:
       operationId: getBolt
+      x-rate-limit:
+      - type: xsmall
+        count: 9
+        timeUnit: seconds
+      - type: xlarge
+        count: 10
+        timeUnit: seconds
