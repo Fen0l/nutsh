@@ -89,6 +89,206 @@ fn since_walks_older_versions_oldest_first() {
     );
 }
 
+/// The catalog is generated from the newest spec and sent at whichever version the Prism
+/// Central pinned, so the tier it carries is the tightest any of those versions declares.
+#[test]
+fn a_rate_is_the_tightest_any_ga_version_declares() {
+    use nutsh_catalog::RateLimit;
+    use xtask::catalog::since::PathIndex;
+    let per_second = |count| RateLimit { count, per_secs: 1 };
+    let files = spec::select_latest(&fixtures()).unwrap();
+    let three = files.iter().find(|f| f.namespace == "three").unwrap();
+    let index = PathIndex::load(three).unwrap();
+    assert_eq!(
+        index.tightest("get", "/three/v4.2/config/bolts", per_second(7)),
+        per_second(3),
+        "v4.2 widened what v4.0 declares, and a client pinned at v4.0 is held to v4.0"
+    );
+    assert_eq!(
+        index.tightest("Get", "/three/v4.2/config/bolts/{extId}", per_second(9)),
+        per_second(2),
+        "found under the parameter name v4.0 spells it with, whatever case the method is in"
+    );
+    assert_eq!(
+        index.tightest("get", "/three/v4.2/config/nuts", per_second(2)),
+        per_second(2),
+        "an older version that declares nothing is the default budget, which is not tighter"
+    );
+    assert_eq!(
+        index.tightest("get", "/three/v4.2/config/bolts", per_second(1)),
+        per_second(1),
+        "and the newest version's own tier stands where it is the tightest"
+    );
+    assert_eq!(
+        index.tightest("put", "/three/v4.2/config/bolts/{extId}", per_second(9)),
+        per_second(9),
+        "another method on the same path is another operation"
+    );
+    assert_eq!(
+        index.tightest("get", "/three/v4.2/config/washers", RateLimit::DEFAULT),
+        RateLimit::DEFAULT,
+        "new in the chosen version: there is no older tier to hold it to"
+    );
+}
+
+/// The tightest `x-rate-limit` entry of one operation, read here independently of the
+/// generator so the test below cannot agree with it by sharing its code.
+fn declared_tier(item: &serde_json::Value, method: &str) -> Option<nutsh_catalog::RateLimit> {
+    use nutsh_catalog::RateLimit;
+    let op = item.get(method)?;
+    let entries = op
+        .get("x-rate-limit")
+        .or_else(|| item.get("x-rate-limit"))
+        .and_then(|v| v.as_array());
+    let Some(entries) = entries else {
+        return Some(RateLimit::DEFAULT);
+    };
+    let mut best = RateLimit::DEFAULT;
+    let mut any = false;
+    for e in entries {
+        let per_secs = match e.get("timeUnit").and_then(|v| v.as_str()) {
+            Some("minutes") => 60,
+            _ => 1,
+        };
+        let count = e
+            .get("count")
+            .and_then(|v| v.as_u64())
+            .map_or(1, |c| u32::try_from(c).unwrap_or(u32::MAX).max(1));
+        let tier = RateLimit { count, per_secs };
+        if !any || tier.tighter_than(best) {
+            best = tier;
+        }
+        any = true;
+    }
+    Some(best)
+}
+
+/// No request is paced faster than the spec of a version the Prism Central can pin allows.
+///
+/// Over the committed catalog and the vendored specs: each kind's list, its read by extId and
+/// each action is looked up under its own method and path in every version of the namespace
+/// **its path names**, and the catalog's tier may be as tight as that version's or tighter,
+/// never looser. A spec update that widens a tier therefore cannot widen it for a Prism
+/// Central still on the older version.
+///
+/// By the path's namespace and not the kind's, because that is what the client pins a request
+/// by: a snapshot is an action of a `vmm` kind and a `POST` to `dataprotection`. And every
+/// operation has to be found at the version the catalog was generated from, so that one this
+/// walk cannot see is a failure and not a pass.
+#[test]
+fn no_operation_is_paced_faster_than_any_version_a_client_can_pin_allows() {
+    use nutsh_catalog::{KINDS, Kind, NAMESPACES, RateLimit, version_in, with_version};
+    use std::collections::HashMap;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("specs");
+    let bare = |path: &str| {
+        // Parameter names dropped, as a renamed parameter is not another endpoint.
+        let mut out = String::new();
+        let mut inside = false;
+        for c in with_version(path, "{v}").chars() {
+            match c {
+                '{' => {
+                    inside = true;
+                    out.push('{');
+                }
+                '}' => {
+                    inside = false;
+                    out.push('}');
+                }
+                _ if inside => {}
+                _ => out.push(c),
+            }
+        }
+        out
+    };
+    // Every vendored version of every namespace: its operations by bare path.
+    type Operations = HashMap<String, serde_json::Value>;
+    let mut specs: HashMap<&str, Vec<(&str, Operations)>> = HashMap::new();
+    for namespace in NAMESPACES {
+        for version in namespace.versions {
+            let doc =
+                spec::load(&root.join(namespace.name).join(format!("{version}.yaml"))).unwrap();
+            let paths = doc.get("paths").and_then(|p| p.as_object()).unwrap();
+            specs.entry(namespace.name).or_default().push((
+                version,
+                paths.iter().map(|(k, v)| (bare(k), v.clone())).collect(),
+            ));
+        }
+    }
+    let mut looser = Vec::new();
+    let mut unseen = Vec::new();
+    let mut compared = 0usize;
+    let mut check = |kind: &Kind, what: &str, method: &str, path: &str, held: RateLimit| {
+        let namespace = path.trim_start_matches('/').split('/').next().unwrap_or("");
+        let mut at_its_own = false;
+        for (version, operations) in specs.get(namespace).map_or(&[][..], Vec::as_slice) {
+            let Some(tier) = operations
+                .get(&bare(path))
+                .and_then(|item| declared_tier(item, method))
+            else {
+                continue;
+            };
+            compared += 1;
+            at_its_own |= version_in(path) == Some(*version);
+            if tier.tighter_than(held) {
+                looser.push(format!(
+                    "{} {what} at {namespace} {version}: catalog {}/{}s, spec {}/{}s",
+                    kind.id, held.count, held.per_secs, tier.count, tier.per_secs
+                ));
+            }
+        }
+        if !at_its_own {
+            unseen.push(format!("{} {what}: {method} {path}", kind.id));
+        }
+    };
+    let ga: Vec<&str> = NAMESPACES
+        .iter()
+        .filter(|n| !n.preview)
+        .map(|n| n.name)
+        .collect();
+    for kind in KINDS.iter().filter(|k| ga.contains(&k.namespace)) {
+        check(kind, "list", "get", kind.list_path, kind.rate);
+        // The read by extId is paced by the kind's tier too, in a bucket of its own.
+        if let Some(by_id) = kind.get_path {
+            check(kind, "read", "get", by_id, kind.rate);
+        }
+        for action in kind.actions {
+            let method = format!("{:?}", action.method).to_lowercase();
+            check(kind, action.name, &method, action.path, action.rate);
+        }
+    }
+    assert!(compared > 1000, "the walk found the operations: {compared}");
+    assert!(
+        unseen.is_empty(),
+        "not found in the spec of the version their path names:\n{}",
+        unseen.join("\n")
+    );
+    assert!(looser.is_empty(), "{}", looser.join("\n"));
+}
+
+/// A kind carries one tier and the client paces its list and its read by extId with it, so
+/// the tier is the tighter of what the two operations declare.
+#[test]
+fn a_kinds_tier_is_the_tighter_of_its_list_and_its_read() {
+    use nutsh_catalog::RateLimit;
+    let kinds = mini();
+    assert_eq!(
+        find(&kinds, "mini.config.Widget").rate,
+        RateLimit {
+            count: 2,
+            per_secs: 1
+        },
+        "the read declares two a second and the list declares nothing"
+    );
+    assert_eq!(
+        find(&kinds, "mini.config.Sprocket").rate,
+        RateLimit::DEFAULT,
+        "no read, and a list that declares nothing"
+    );
+}
+
 fn mini() -> Vec<KindModel> {
     let files = spec::select_latest(&fixtures()).unwrap();
     let f = files.iter().find(|f| f.namespace == "mini").unwrap();

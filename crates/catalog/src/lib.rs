@@ -662,6 +662,7 @@ pub struct Action {
     /// A constant request body, as JSON text.
     pub body: Option<&'static str>,
     pub form: &'static [Field],
+    /// The tightest tier any GA version that has this operation declares for it.
     pub rate: RateLimit,
 }
 
@@ -789,7 +790,10 @@ pub struct Kind {
     /// Dotted paths read out of a row to fill the leading placeholders the table cannot supply,
     /// left to right: `["cluster.uuid"]` for a flat Host.
     pub action_parents: &'static [&'static str],
-    /// The list GET's rate tier.
+    /// The tier the kind's two reads are paced at, the list and the read by extId: the tightest
+    /// either declares in any GA version from `since` to `version`. A request goes out at
+    /// whichever of those versions the Prism Central pinned, so a tier a newer version widened
+    /// is not one a client on the older version may use.
     pub rate: RateLimit,
     /// The `$select` every ordinary list of this kind is sent with: the top-level properties a
     /// **table row** is read for, comma separated, generated as their union. `None` means send

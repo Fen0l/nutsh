@@ -129,8 +129,9 @@ fn curated_flag_matches_overlay() {
     // order - so the only kinds curated without columns are now the four `VmReference` display
     // names, which are the same nested schema under four paths and open no table of their own.
     // One more for the bucket, three for the Files kinds the namespace opens directly, one
-    // for the API keys under a user.
-    assert_eq!(curated.len(), 83, "{curated:?}");
+    // for the API keys under a user, one for the security profile, whose one action changes a
+    // whole cluster's hardening and so has to ask first.
+    assert_eq!(curated.len(), 84, "{curated:?}");
     let flagged: Vec<&str> = curated
         .iter()
         .copied()
@@ -445,7 +446,52 @@ fn the_kinds_that_name_themselves_off_the_top_level() {
             ("lifecycle.resources.Entity", "entityModel"),
             // The Prism Central's own row: the name is at `config.name`.
             ("prism.config.DomainManager", "config.name"),
+            // A security profile has no name: it is its cluster's. The row's name is the
+            // cluster's extId, which the menu, the confirm, the status line, the task line
+            // and the journal show as the CLUSTER cell does; the detail pane's title and `/`
+            // read the extId as it is.
+            ("security.config.SecurityProfile", "clusterExtId"),
         ]
+    );
+}
+
+/// The one action of a security profile changes the hardening of every node of a cluster, so
+/// it asks first, as the other curated updates do, and it offers the three profiles a cluster
+/// can be given. `NOT_SET` and `NOT_SUPPORTED` are in the schema's enum as what a cluster
+/// reports, and a form that offered them would send a state as though it were a choice.
+#[test]
+fn the_security_profile_update_asks_first_and_offers_only_profiles() {
+    use nutsh_catalog::{ConfirmKind, Danger, FieldType, Method};
+    let profile = kind("security.config.SecurityProfile").unwrap();
+    let [update] = profile.actions else {
+        panic!("one action: {:?}", profile.actions);
+    };
+    assert_eq!((update.name, update.method), ("update", Method::Put));
+    assert_eq!(update.label, "Change cluster security profile");
+    assert_eq!(
+        (update.danger, update.confirm),
+        (Danger::Medium, ConfirmKind::Yes)
+    );
+    for other in ["clustermgmt.config.Cluster", "networking.config.Subnet"] {
+        let theirs = kind(other)
+            .unwrap()
+            .actions
+            .iter()
+            .find(|a| a.name == "update")
+            .unwrap();
+        assert_eq!(
+            (theirs.danger, theirs.confirm),
+            (update.danger, update.confirm),
+            "the same floor as the update of {other}"
+        );
+    }
+    let [field] = update.form else {
+        panic!("one field: {:?}", update.form);
+    };
+    assert_eq!((field.name, field.required), ("type", true));
+    assert_eq!(
+        field.ty,
+        FieldType::Enum(&["STANDARD", "ELEVATED", "STRICT"])
     );
 }
 

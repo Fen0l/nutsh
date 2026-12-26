@@ -6,20 +6,21 @@ use std::path::{Path, PathBuf};
 use anyhow::bail;
 use clap::Subcommand;
 use nutsh_config::{Config, ConfigError, Context, DEFAULT_PORT, Secrets, valid_name};
-use nutsh_core::contexts::Contexts;
+use nutsh_core::contexts::{key_stays_valid, secret_word};
 use nutsh_prism::{Client, ListOptions, PrismError};
 
 use crate::ConnArgs;
-use crate::contexts::{CliContexts, Overrides};
+use crate::contexts::{CliContexts, LeftKey, Overrides, RecordedKey};
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum CtxCommand {
     /// Add a context (refuses to overwrite without --force)
     Add {
         name: String,
-        /// Deliberately declares no `env`: clap does not propagate a global into a subcommand
-        /// that redefines the same id, so a stray `NUTSH_HOST` cannot silently redirect the
-        /// context being written to a host the user never typed.
+        /// The Prism Central's host name or address
+        // Deliberately declares no `env`: clap does not propagate a global into a subcommand
+        // that redefines the same id, so a stray `NUTSH_HOST` cannot silently redirect the
+        // context being written to a host the user never typed.
         #[arg(long)]
         host: String,
         #[arg(long, default_value_t = DEFAULT_PORT)]
@@ -47,11 +48,17 @@ pub(crate) enum CtxCommand {
         /// Replace an existing context, keeping its read-only setting unless a flag says otherwise
         #[arg(long)]
         force: bool,
+        /// With --force, replace a context made by `ctx key create` although its API key
+        /// stays valid on the Prism Central; the key's id is printed, and nothing is revoked
+        #[arg(long, requires = "force")]
+        keep_key: bool,
     },
-    /// Prompt for the password, verify it against the PC, and store it
+    /// Prompt for the password or API key, verify it against the PC, and store it
     ///
-    /// `-u` and `-P` override the context's account exactly as they do when connecting, and
-    /// the password is stored under the account that was actually verified.
+    /// A context added with `--auth api-key` is asked for its key, every other one for its
+    /// password. `NUTSH_PASSWORD` or `NUTSH_API_KEY`, whichever the context reads, answers
+    /// instead of the prompt. `-u` and `-P` override the context's account exactly as they do
+    /// when connecting, and the secret is stored under the account that was actually verified.
     Login {
         /// Context to log in to (default: -c, then NUTSH_CONTEXT, then current_context)
         name: Option<String>,
@@ -65,8 +72,18 @@ pub(crate) enum CtxCommand {
         /// Context to print (default: -c, then NUTSH_CONTEXT, then current_context)
         name: Option<String>,
     },
-    /// Delete a context and its stored password
-    Remove { name: String },
+    /// Delete a context and its stored password or API key
+    ///
+    /// A context made by `ctx key create` is refused: its key would stay valid on the Prism
+    /// Central with nothing left that names it. Revoke it with `ctx key revoke`, which removes
+    /// the context as well, or pass `--keep-key`.
+    Remove {
+        name: String,
+        /// Remove a context made by `ctx key create` although its API key stays valid on the
+        /// Prism Central; the key's id is printed, and nothing is revoked
+        #[arg(long)]
+        keep_key: bool,
+    },
     /// Create or revoke a service account's API key
     Key {
         #[command(subcommand)]
@@ -111,13 +128,15 @@ pub(crate) fn run(
             write,
             auth,
             force,
+            keep_key,
         } => {
             anyhow::ensure!(valid_name(&name), ConfigError::InvalidName(name.clone()));
             if cfg.contexts.contains_key(&name) && !force {
                 bail!(ConfigError::Exists(name));
             }
             let first = cfg.contexts.is_empty();
-            let previous = cfg.contexts.get(&name).map(Context::secret_key);
+            let replaced = cfg.contexts.get(&name).cloned();
+            let previous = replaced.as_ref().map(Context::secret_key);
             // Without a flag, a replaced context keeps its setting and a new one cannot write.
             let readonly = match (readonly, write) {
                 (true, _) => true,
@@ -157,8 +176,47 @@ pub(crate) fn run(
                 readonly,
                 skin,
             };
-            // `--force` onto a different account leaves the old password stored under a key
-            // nothing will ever look up again. Drop it, once the new entry is safely on disk.
+            // One stored key per service account and Prism Central, because that is what the
+            // secret store is keyed on: a second context would log in over the first one's
+            // key. `ctx key create` holds the same rule.
+            if ctx.auth == nutsh_config::Auth::ApiKey
+                && let Some((holder, held)) = cfg
+                    .contexts
+                    .iter()
+                    .find(|(other, c)| **other != name && c.secret_key() == ctx.secret_key())
+            {
+                bail!(
+                    "context {holder} already holds the key for {} on {}; use it, or {}",
+                    ctx.username,
+                    ctx.host,
+                    crate::ctx_key::way_out(holder, held, "CONTEXT")
+                );
+            }
+            // The key a replaced context records stays valid on its Prism Central. Once the
+            // context is another account or another address, nothing here names that key any
+            // more, so it is not dropped without being told to.
+            let left = replaced
+                .as_ref()
+                .filter(|_| ctx.key_id.is_none())
+                .and_then(|old| {
+                    Some(LeftKey {
+                        id: old.recorded_key()?.to_string(),
+                        username: old.username.clone(),
+                        host: old.host.clone(),
+                    })
+                });
+            if let Some(key) = &left
+                && !keep_key
+            {
+                bail!(
+                    "{}",
+                    key_stays_valid(&name, &key.host, "repeat this command with --keep-key")
+                );
+            }
+            // `--force` onto a different account leaves the old secret stored under a key
+            // nothing will ever look up again. Drop it, once the new entry is safely on disk,
+            // unless another context is on that account and still reads it.
+            let was = replaced.as_ref().map_or(ctx.auth, |old| old.auth);
             let orphan = previous.filter(|old| *old != ctx.secret_key());
             cfg.contexts.insert(name.clone(), ctx);
             if first {
@@ -170,8 +228,14 @@ pub(crate) fn run(
                 "added context {name}{}",
                 if first { " (current)" } else { "" }
             )?;
-            if let Some(old) = orphan {
-                warn_orphan(secrets.delete(&old));
+            if let Some(key) = &left {
+                writeln!(out, "{}", left_valid(&name, key))?;
+            }
+            if let Some(old) = orphan
+                && crate::contexts::still_used_by(&cfg, &old).is_none()
+            {
+                warn_orphan(secrets.delete(&old), secret_word(was));
+                note(secrets.notices());
             }
         }
         CtxCommand::Login { name } => {
@@ -241,14 +305,24 @@ pub(crate) fn run(
             one.contexts.insert(name.to_string(), ctx.clone());
             write!(out, "{}", toml::to_string_pretty(&one)?)?;
         }
-        CtxCommand::Remove { name } => {
+        CtxCommand::Remove { name, keep_key } => {
             // Deleting a context is one operation with two front doors - this command and the
             // Contexts screen's own delete - so it lives in one place, behind the seam they
             // share. Nothing here overrides a connection, hence the default `Overrides`.
             let contexts = CliContexts::new(path, secrets, None, None, Overrides::default());
-            let warnings = contexts.remove(&name)?;
+            let removed = if keep_key {
+                contexts.remove_keeping_key(&name)?
+            } else {
+                // The door the screen uses: it refuses a context whose created key would stay
+                // valid.
+                contexts.remove_unless_a_key_stays(&name)?
+            };
             writeln!(out, "removed context {name}")?;
-            warn_orphan(Ok(warnings));
+            if let Some(key) = &removed.key {
+                writeln!(out, "{}", left_valid(&name, key))?;
+            }
+            warn_orphan(Ok(removed.warnings), secret_word(removed.auth));
+            note(removed.notes);
         }
     }
     Ok(0)
@@ -259,26 +333,48 @@ fn selected<'a>(name: &'a Option<String>, conn: &'a ConnArgs) -> Option<&'a str>
     name.as_deref().or(conn.context.as_deref())
 }
 
-/// A password that could not be deleted is a warning, never a failure: the config change it
+/// What is said when a context goes and the key it recorded does not: which key, whose, and
+/// where. This is the last time its id is written anywhere. Nothing was asked of the Prism
+/// Central, so the one thing not known here is whether somebody revoked the key already.
+fn left_valid(name: &str, key: &LeftKey) -> String {
+    format!(
+        "key {} (id {}) for {} was not revoked here and stays valid on {} unless it was revoked already; nothing here records it any more",
+        crate::ctx_key::key_name(name),
+        key.id,
+        key.username,
+        key.host
+    )
+}
+
+/// What the secret store did beyond what it was asked, on stderr: a line nobody asked for
+/// must not be in the way of a script reading stdout.
+pub(crate) fn note(notes: Vec<String>) {
+    for n in notes {
+        eprintln!("note: {}", n.replace('\n', "\n  "));
+    }
+}
+
+/// A secret that could not be deleted is a warning, never a failure: the config change it
 /// follows is already on disk and already reported, so exiting non-zero here would say the
-/// whole command failed when only the cleanup did.
-fn warn_orphan(deleted: Result<Vec<String>, ConfigError>) {
+/// whole command failed when only the cleanup did. `what` is what the secret is.
+fn warn_orphan(deleted: Result<Vec<String>, ConfigError>, what: &str) {
     match deleted {
         Ok(warnings) => {
             for w in warnings {
-                eprintln!("warning: {w}; a stored password may remain there");
+                eprintln!("warning: {w}; a stored {what} may remain there");
             }
         }
         Err(e) => eprintln!(
-            "warning: no secret store could be reached ({e}); a stored password may remain there"
+            "warning: no secret store could be reached ({e}); a stored {what} may remain there"
         ),
     }
 }
 
-/// Verify a password against the PC, then store it. Nothing is written unless the PC accepted
-/// it, so a typo can never become a stored credential that later looks like a changed password.
+/// Verify a password or an API key against the PC, then store it. Nothing is written unless
+/// the PC accepted it, so a typo can never become a stored credential that later looks like a
+/// changed password.
 ///
-/// This is the second of the two ways a password gets proven, and deliberately not the same as
+/// This is the second of the two ways a secret gets proven, and deliberately not the same as
 /// the first. [`crate::contexts::CliContexts::login`] - the Contexts screen's login box, and
 /// `:ctx` behind it - opens the whole session, because the screen is about to *use* it: version
 /// negotiation across every namespace, the cluster pin settled. This command only answers "is
@@ -299,7 +395,7 @@ fn login(
 ) -> anyhow::Result<i32> {
     anyhow::ensure!(
         conn.host.is_none(),
-        "ctx login takes a context name, not --host: there is no context to store a password against"
+        "ctx login takes a context name, not --host: there is no context to store a secret against"
     );
     let mut conn = conn.clone();
     conn.context = name.or(conn.context);
@@ -374,8 +470,14 @@ fn login(
             profile.username,
             profile.host
         ),
-        Err(e) => return Err(crate::session::annotate(e, Some(&name))),
+        Err(e) => return Err(crate::session::annotate(e, Some(&name), profile.scheme)),
     }
+    // Read before the store below replaces it: whether this is the key the context was
+    // created with is only knowable while the old value is still there.
+    let recorded = nutsh_config::load(config_path)?
+        .contexts
+        .get(&name)
+        .and_then(|ctx| RecordedKey::of(config_path, &name, ctx, &key, secrets));
     match secrets.set(&key, &password)? {
         "file" => writeln!(
             out,
@@ -385,6 +487,10 @@ fn login(
                 .display()
         )?,
         backend => writeln!(out, "stored {what} for {name} in the {backend}")?,
+    }
+    note(secrets.notices());
+    if let Some(note) = recorded.and_then(|r| r.stored(&password)) {
+        writeln!(out, "{note}")?;
     }
     Ok(0)
 }

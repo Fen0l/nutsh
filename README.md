@@ -43,10 +43,11 @@ Expect rough edges; report what you find.
 
 Before you point it at anything real, know what it holds and does:
 
-- It stores a Prism Central password in the OS keyring: the macOS Keychain, or on Linux the
-  Secret Service when one is running. Otherwise, in a container or under WSL for instance, in
-  a `0600` file under `$XDG_STATE_HOME/nutsh/secrets/`. `ctx login` says which it used. Never
-  in the config file, `argv`, a log or the cache.
+- It stores a Prism Central password, or a service account's API key, in the OS keyring: the
+  macOS Keychain, or on Linux the Secret Service when one is running. Otherwise, in a
+  container or under WSL for instance, in a `0600` file under
+  `$XDG_STATE_HOME/nutsh/secrets/`. `ctx login` says which it used. Never in the config file,
+  `argv`, a log or the cache.
 - A rejected credential is presented **once**, then everything stops. There is no retry path
   that can reach an authenticating request. This program has locked out a lab account in its
   past; the rules that stop that from happening again are pinned by tests, and
@@ -90,11 +91,14 @@ service account, stores it where a password would be stored, and adds the read-o
 `ops` that authenticates with it; `nutsh ctx key revoke ops --from home` takes it back. The
 service account must already exist and hold its roles. A key made elsewhere goes in with
 `nutsh ctx add ops --host pc.example.com --username svc-nutsh --auth api-key` and `nutsh ctx
-login ops`. The key is never printed, and never in the config file, `argv`, a log or the cache.
+login ops`. These commands never print the key, and it is never in the config file, `argv`, a
+log or the cache. In the TUI, creating a key opens the Prism Central's answer, and that pane
+shows the value once. nutsh refuses to remove a context that records a key: revoke the key
+with `ctx key revoke`, or pass `--keep-key`.
 
 Then, inside:
 
-- `:` opens the palette. Type `vm`, `alerts`, `tasks`, or any of 232 kinds by name or alias.
+- `:` opens the palette. Type `vm`, `alerts`, `tasks`, or any of 233 kinds by name or alias.
 - `/` filters the rows in front of you. `:search web` looks everywhere, then asks the Prism Central.
 - `⏎` drills into a row's children; `y` opens its detail; `esc` goes back.
 - `a` lists what can be done to the row, greyed where you may not, with the reason beside it.
@@ -108,20 +112,21 @@ Tab completion for the shell: `source <(nutsh completions zsh)`; `bash` and `fis
 
 ## What it does
 
-- **Every kind, one prompt.** 232 kinds across all 20 v4 namespaces. 74 have hand-picked
+- **Every kind, one prompt.** 233 kinds across all 20 v4 namespaces. 80 have hand-picked
   columns; the rest get a layout derived from the schema. Wherever the API returns a UUID you
   see the name.
 - **Pages.** Attention puts unresolved alerts, failed tasks, powered-off VMs and the hosts side
   by side. Disaster Recovery gathers remote Prism Centrals, policies, plans and recent jobs.
-- **Guarded actions.** 478 of them. Read-only refuses before the wire, delete makes you type
+- **Guarded actions.** 479 of them. Read-only refuses before the wire, delete makes you type
   the name, bulk stops at five rows, your own `[[guardrails]]` deny or confirm by context, kind
   and action. Every attempt lands in `:journal`, refused ones included.
 - **Honest emptiness.** When something is missing it says why - which API namespace this
   Prism Central does not serve, or which version a resource needs - instead of an empty box.
 - **Several Prism Centrals.** A context per environment, switched in one command - or read
   side by side: `:ctx lab dr` lists both in every table, each in its own colour under a
-  CONTEXT column, `/dr` keeps one of them, a row acts against its own Prism Central, and a
-  credential one of them refuses ends that one alone. `-c lab,dr` does the same from the shell.
+  CONTEXT column, `/dr` keeps one of them, a row acts against its own Prism Central, something
+  new is created in the session's own and the form says where, and a credential one of them
+  refuses ends that one alone. `-c lab,dr` does the same from the shell.
 - **Useful outside the TUI.** `nutsh --check` prints what your Prism Central serves.
   `nutsh vm --snapshot` prints one frame; `--format csv|json` prints the table for scripts.
 - **Gentle on the Prism Central.** Cached per context, ETag revalidation, paced per endpoint
@@ -133,7 +138,7 @@ file, cache, logging and pacing in [docs/reference.md](docs/reference.md).
 ## Proof
 
 - 1,100+ tests, run on Linux and macOS on every pull request, plus a weekly `cargo audit` and
-  CodeQL. `make ci` is the gate and mirrors CI exactly.
+  CodeQL. `make ci` is the gate and runs the commands CI runs on the code.
 - The lockout rules, the pacing rules and the "never carries neither a credential nor a
   session" rule each have a named test that fails if they are undone.
 - Verified against: **pc.7.6** (the author's lab, continuously) and a mock built from the
@@ -161,9 +166,9 @@ file, cache, logging and pacing in [docs/reference.md](docs/reference.md).
 | measure | count | share of kinds |
 |---|---:|---:|
 | kinds the curated menu opens, every one with hand-picked columns | 74 | 32% |
-| kinds with hand-picked columns, in all | 79 | 34% |
-| kinds with a written detail layout | 12 | 5% |
-| kinds left to the namespace explorer, columns derived from the schema | 154 | 66% |
+| kinds with hand-picked columns, in all | 80 | 34% |
+| kinds with a written detail layout | 13 | 6% |
+| kinds left to the namespace explorer, columns derived from the schema | 153 | 66% |
 
 [docs/coverage.md](docs/coverage.md) breaks this down per namespace.
 <!-- coverage:end -->

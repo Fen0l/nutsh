@@ -1,10 +1,10 @@
 # Security
 
-nutsh holds Prism Central credentials. It stores a password in the operating system keyring,
-the macOS Keychain or the Linux Secret Service, when one is running, and in a `0600` file under
-`$XDG_STATE_HOME/nutsh/secrets/` when none is. It carries that password, or the session cookie
-it bought, on every request it makes. A defect
-in how it handles either is worth reporting privately.
+nutsh holds Prism Central credentials. It stores a password, or a service account's API key, in
+the operating system keyring, the macOS Keychain or the Linux Secret Service, when one is
+running, and in a `0600` file under `$XDG_STATE_HOME/nutsh/secrets/` when none is. It carries
+that password, the session cookie it bought, or that API key on every request it makes. A
+defect in how it handles any of them is worth reporting privately.
 
 ## Reporting a vulnerability
 
@@ -13,8 +13,9 @@ repository. That reaches the maintainer without the report being public first. I
 form is unavailable, open an issue asking for a private channel and say nothing else in it.
 
 Please include what you need to reproduce it: the version (`nutsh --version`), what you ran,
-what you expected and what happened instead. Never paste a real password, session cookie,
-`Authorization` header or the address of a production Prism Central into a report. If a log is
+what you expected and what happened instead. Never paste a real password, API key, session cookie,
+`Authorization` or `X-ntnx-api-key` header or the address of a production Prism Central into a
+report. The `key_id` in a context is an identifier and not a secret. If a log is
 useful, `NUTSH_LOG=debug` is written to be safe to share; say so if you find that it is not,
 because that is itself the bug.
 
@@ -24,8 +25,9 @@ answer about whether it is a defect, and credit in the release notes if you want
 
 ## What counts
 
-- A credential, a session cookie or an `Authorization` header reaching a log, the cache, the
-  configuration file, a fixture, `argv`, or a child process's environment.
+- A credential, a session cookie, an `Authorization` header or an `X-ntnx-api-key` header
+  reaching a log, the cache, the configuration file, a fixture, `argv`, or a child process's
+  environment. A password and an API key are both credentials.
 - A session or a credential being sent anywhere other than the Prism Central it was obtained
   from, including across a redirect.
 - Certificate verification being skipped anywhere `--insecure` was not asked for.

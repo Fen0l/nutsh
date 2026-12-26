@@ -34,6 +34,7 @@ use nutsh_core::store::Failure;
 use nutsh_prism::NOT_SERVED;
 
 mod activity;
+mod confirm_box;
 mod contexts_screen;
 mod detail;
 mod form;

@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// ` on <context>` for a status line about the request the journal entry `id` records, and
+/// nothing with no peer joined, when there is one place it can have gone.
+///
+/// Two joined Prism Centrals can each hold a row of one name, and a create names no row at
+/// all, so the line that reports a request says which of them it was sent to. Read off the
+/// journal, which recorded the context when the request was planned.
+fn on_context(live: &Live, id: JournalId) -> String {
+    match live.journal.context_of(id) {
+        Some(context) if !live.peers.is_empty() => format!(" on {context}"),
+        _ => String::new(),
+    }
+}
+
 impl App {
     /// A poll message from the scheduler; stale subscriptions are dropped, the rest reach the
     /// store.
@@ -167,11 +180,20 @@ impl App {
                 });
                 self.refresh_row(done.watch.row_kind, &done.watch.ext_id, site);
             }
-            self.status = Some(format!(
-                "{} {}: {}",
-                done.watch.action,
-                done.watch.name,
-                done.watch.status.label()
+            // The same words the line that said it had started used, context included.
+            let on = self
+                .live
+                .as_ref()
+                .map(|l| on_context(l, done.watch.journal))
+                .unwrap_or_default();
+            self.status = Some(self.after_a_short_bulk(
+                done.watch.journal,
+                format!(
+                    "{} {}{on}: {}",
+                    done.watch.action,
+                    done.watch.name,
+                    done.watch.status.label()
+                ),
             ));
         }
         let Some(live) = self.live.as_mut() else {
@@ -245,6 +267,7 @@ impl App {
                 .context_of(journal)
                 .filter(|c| *c != live.primary_name())
                 .map(std::sync::Arc::from);
+            let on = on_context(live, journal);
             match &outcome {
                 Outcome::Started(task) => {
                     // A watch needs a plan back; `PlanRef` carries everything but the body and
@@ -281,7 +304,7 @@ impl App {
                     // the row a reader wants to look up in `:tasks`, and until the watch
                     // finishes the terminal settle has not run.
                     ring.settle(journal, JournalOutcome::Started, Some(task.ext_id.clone()));
-                    format!("{} {}: task started", plan.action.name, plan.name)
+                    format!("{} {}{on}: task started", plan.action.name, plan.name)
                 }
                 Outcome::Done => {
                     live.journal
@@ -289,14 +312,14 @@ impl App {
                     // The row's kind, for the same reason the watch carries it: the refresh is
                     // issued against the table the row is in.
                     refresh = Some((plan.row_kind, plan.ext_id.clone(), site.clone()));
-                    format!("{} {}: done", plan.action.name, plan.name)
+                    format!("{} {}{on}: done", plan.action.name, plan.name)
                 }
                 // The document is opened over the table below, once `live` is no longer
                 // borrowed: an answer nobody can read is an action that reported nothing.
                 Outcome::Returned(_) => {
                     live.journal
                         .settle(journal, JournalOutcome::Succeeded, None);
-                    format!("{} {}: done", plan.action.name, plan.name)
+                    format!("{} {}{on}: done", plan.action.name, plan.name)
                 }
                 Outcome::Failed { failure, forbidden } => {
                     // The journal is exactly where the far end's own words belong: a trace a
@@ -312,7 +335,7 @@ impl App {
                         live.can_i.invalidate();
                     }
                     format!(
-                        "{} {} failed: {}",
+                        "{} {}{on} failed: {}",
                         plan.action.name,
                         plan.name,
                         failure.text()
@@ -326,7 +349,19 @@ impl App {
         if let Outcome::Returned(value) = outcome {
             self.open_payload(format!("{} {}", plan.action.title(), plan.name), value);
         }
-        self.status = Some(status);
+        self.status = Some(self.after_a_short_bulk(journal, status));
+    }
+
+    /// `line`, the report on the request the journal entry `id` records, led by what its bulk
+    /// did not send when it went out short.
+    ///
+    /// The note leads because the status line is cut from the right: of a skipped row and the
+    /// progress of one that was sent, the skipped row is the half nothing else on screen says.
+    fn after_a_short_bulk(&self, id: JournalId, line: String) -> String {
+        match self.live.as_ref().and_then(|live| live.short.as_ref()) {
+            Some(short) if short.journals.contains(&id) => format!("{}; {line}", short.note),
+            _ => line,
+        }
     }
 
     /// Refresh the affected entity out of band, so the row changes before the next poll cycle.

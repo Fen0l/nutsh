@@ -49,11 +49,20 @@ pub fn parse_namespace_full(spec: &SpecFile, doc: &Value) -> Result<Parsed> {
     for k in kinds.iter_mut() {
         k.actions = actions_for(&schemas, paths, &k.list_path, k.get_path.as_deref())?;
         clear_unfetchable_etags(k);
-        k.rate = paths
-            .get(&k.list_path)
-            .and_then(|item| item.get("get").map(|op| rate_of(item, op, &k.list_path)))
-            .transpose()?
-            .unwrap_or(RateLimit::DEFAULT);
+        // `Kind` carries one tier and the client paces both of a kind's reads with it, the list
+        // and the read by extId, each in its own bucket. So it is the tighter of the two: the
+        // looser one would send the other faster than its own operation declares.
+        let read = |path: &str| {
+            paths
+                .get(path)
+                .and_then(|item| item.get("get").map(|op| rate_of(item, op, path)))
+                .transpose()
+        };
+        let list = read(&k.list_path)?.unwrap_or(RateLimit::DEFAULT);
+        k.rate = match k.get_path.as_deref().map(read).transpose()?.flatten() {
+            Some(by_id) if by_id.tighter_than(list) => by_id,
+            _ => list,
+        };
         k.fallback_columns = if k.schema.is_empty() {
             Vec::new()
         } else {
@@ -853,7 +862,7 @@ const RATE_TIERS: &[&str] = &["xsmall", "small", "large", "xlarge", "default"];
 /// none. Casing is inconsistent across the specs (`xsmall` beside `Small`), so the type is
 /// lower-cased; a tier outside `RATE_TIERS` fails generation so a new one is noticed rather
 /// than dropped.
-fn rate_of(item: &Value, op: &Value, path: &str) -> Result<RateLimit> {
+pub(crate) fn rate_of(item: &Value, op: &Value, path: &str) -> Result<RateLimit> {
     // One stray path-item-level declaration exists (`specs/files/v4.0.yaml`); an operation's
     // own list wins where both are present.
     let entries = op
