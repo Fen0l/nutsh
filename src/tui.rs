@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::Context as _;
 use nutsh_config::{ConfigError, Secrets};
-use nutsh_core::contexts::{no_stored_password, no_stored_password_cli};
+use nutsh_core::contexts::{no_stored_secret, no_stored_secret_cli};
 use nutsh_tui::App;
 use nutsh_tui::app::{Config, Mode};
 
@@ -318,10 +318,11 @@ fn no_password(
     // Two audiences, one fact: the box says "or type it here" because the box is right there
     // to type into, and stderr - where nobody is going to type anything - says how to give
     // the password to the next run instead.
-    let why = join(store_error.clone(), no_stored_password(&name));
+    let auth = session::auth_of(target.profile.scheme);
+    let why = join(store_error.clone(), no_stored_secret(&name, auth));
     let reason = args
         .snapshot
-        .then(|| join(store_error, no_stored_password_cli(&name)));
+        .then(|| join(store_error, no_stored_secret_cli(&name, auth)));
     let mut app = App::disconnected(Box::new(contexts), start, None, Some(&name), config);
     // The same box `:ctx NAME` opens, for the same reason: the screen asks for the password
     // instead of refusing, and says why inside the box, which covers the rows the reason

@@ -86,12 +86,9 @@ pub(super) const MARK: &str = "* ";
 /// tints and the selection bar. The table view and every page pane go through it, so a pane
 /// row is a table row in the strongest sense - the same function drew it.
 pub(super) fn render_rows(app: &App, live: &Live, spec: Rows<'_>, f: &mut Frame, area: Rect) {
-    // A pane draws its own table; the table view draws every joined context's.
-    let merged = if spec.pane.is_none() {
-        live.merged(spec.key)
-    } else {
-        std::borrow::Cow::Borrowed(live.store.table(spec.key))
-    };
+    // A pane draws its own table; the table view draws every joined context's. Asked of the
+    // one function the cursor and the action's subjects ask, so they read what is drawn here.
+    let merged = live.shown(spec.key, spec.pane.is_some());
     let t = &*merged;
     let all = spec.all;
     let mut rows = table::cells(t, all, live.store.names(), app.now, spec.sort, spec.filter);

@@ -6,7 +6,21 @@ paths:
   /three/v4.0/config/bolts:
     get:
       operationId: listBolts
+      x-rate-limit:
+      - type: xsmall
+        count: 3
+        timeUnit: seconds
+      - type: xlarge
+        count: 10
+        timeUnit: seconds
   # The same endpoint as v4.2's, under a different parameter name: `since` must not care.
   /three/v4.0/config/bolts/{boltId}:
     get:
       operationId: getBolt
+      x-rate-limit:
+      - type: xsmall
+        count: 2
+        timeUnit: seconds
+      - type: xlarge
+        count: 10
+        timeUnit: seconds

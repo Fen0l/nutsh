@@ -27,8 +27,9 @@ impl Store {
     pub fn from_files(files: &[(&str, &str)]) -> serde_json::Result<Store> {
         let mut store = Store::default();
         for (path, text) in files {
-            let key = format!("/{}", path.strip_suffix(".json").unwrap_or(path));
-            store.lists.insert(key, rows(serde_json::from_str(text)?));
+            store
+                .lists
+                .insert(key_of_file(path), rows(serde_json::from_str(text)?));
         }
         Ok(store)
     }
@@ -114,17 +115,25 @@ fn walk(root: &Path, dir: &Path, store: &mut Store) -> std::io::Result<()> {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        let rel = path
-            .strip_prefix(root)
-            .expect("under root")
-            .with_extension("");
-        let key = format!("/{}", rel.to_string_lossy().replace('\\', "/"));
+        let rel = path.strip_prefix(root).expect("under root");
+        let key = key_of_file(&rel.to_string_lossy().replace('\\', "/"));
         let text = std::fs::read_to_string(&path)?;
         let value: Value = serde_json::from_str(&text)
             .map_err(|e| std::io::Error::other(format!("{}: {e}", path.display())))?;
         store.lists.insert(key, rows(value));
     }
     Ok(())
+}
+
+/// The store key of a fixture file named relative to its tree with `/` between the segments:
+/// `<a>/<b>/<c>.json` is the list at `/<a>/<b>/<c>`. A `:` in a key is written `%3A` in the
+/// file's name, because a task's ext id carries one and no file on Windows can: a tree with
+/// such a name in it cannot be checked out there at all. That spelling and no other: `%3a` is
+/// read as it stands, so a key has one file name, and `xtask/tests/tree_is_portable.rs`
+/// refuses a tracked fixture path that holds any other `%`.
+pub fn key_of_file(rel: &str) -> String {
+    let stem = rel.strip_suffix(".json").unwrap_or(rel);
+    format!("/{}", stem.replace("%3A", ":"))
 }
 
 /// A file's rows: a JSON array is the list, and a single object is a one-row list, which is
@@ -212,6 +221,32 @@ mod tests {
             "a single object is a one-row list, as it is on disk"
         );
         assert!(Store::from_files(&[("x/v1/bad.json", "{")]).is_err());
+    }
+
+    /// A key with a `:` in it - a task's ext id - is a file whose name spells it `%3A`, read
+    /// from disk and from a table alike.
+    #[test]
+    fn a_colon_in_a_key_is_percent_encoded_in_the_file_name() {
+        assert_eq!(
+            key_of_file("prism/v4.4/config/tasks/ZXJnb24=%3At-1/jobs.json"),
+            "/prism/v4.4/config/tasks/ZXJnb24=:t-1/jobs"
+        );
+        assert_eq!(
+            key_of_file("a/v4.1/config/rows.json"),
+            "/a/v4.1/config/rows"
+        );
+        assert_eq!(key_of_file("a/x%3ay/rows.json"), "/a/x%3ay/rows");
+        let table = [("prism/v4.4/config/tasks/ZXJnb24=%3At-1/jobs.json", "[]")];
+        let store = Store::from_files(&table).unwrap();
+        assert!(store.has("/prism/v4.4/config/tasks/ZXJnb24=:t-1/jobs"));
+
+        let dir = std::env::temp_dir().join(format!("nutsh-store-key-{}", std::process::id()));
+        let nested = dir.join("prism/v4.4/config/tasks/ZXJnb24=%3At-1");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("jobs.json"), "[]").unwrap();
+        let loaded = Store::load(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(loaded.unwrap(), store);
     }
 
     /// The drift mechanism an embedded table relies on: a tree read from disk and the same

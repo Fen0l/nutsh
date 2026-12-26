@@ -21,47 +21,68 @@ Sections: ✨ new · 🐛 fixed · 🔒 security · ⚡ performance · 🎨 look
   context NAME that uses it. The key's value is never printed. `nutsh ctx key revoke NAME
   --from CONTEXT` revokes it and removes the context and the stored key. Both change the
   Prism Central, so CONTEXT must be one that may write and that no guardrail denies, and
-  `--readonly` refuses them. Revoke takes the one key the context was created with. One
-  context holds the key of one service account on one Prism Central; the key is created
-  without an expiry of its own.
-- Keys are managed from the TUI as well: `⏎` on a user's row opens its Keys, with status,
-  type, expiry and last use. `a` then `Create API key` asks for a name and opens the answer,
-  the one place the key's value is ever shown; revoking or deleting a key asks for its name.
+  `--readonly` refuses them. Neither command asks for a confirmation, whatever a guardrail's
+  `confirm` says. Revoke takes the one key the context was created with. One context holds
+  the key of one service account on one Prism Central; the key is created without an expiry
+  of its own.
+- Keys are managed from the TUI as well: `⏎` on a user's row, then Keys, opens its keys, with
+  status, type, expiry and last use. `a` then `Create API key` asks for a name and opens the
+  answer, the one place the key's value is ever shown; revoking or deleting a key asks for its
+  name.
+- A context that records a key made by `ctx key create` is not removed unless you say so,
+  because the key would stay valid on the Prism Central. `ctx remove` and `d` in the Contexts
+  screen refuse it, and so does `ctx add --force` when it moves the context to another
+  account, host, port or auth. Revoke the key with `ctx key revoke`, or pass `--keep-key` to
+  go ahead; `--keep-key` prints the key's id and host and revokes nothing.
+- When a step fails after the Prism Central has created a key, the error names the key, the
+  service account, the host and the key's id, and says what to do. Running `ctx key create`
+  again at that point makes a second key and leaves the first one valid. When the create
+  request fails without a clear answer (a timeout, a broken connection, an unreadable answer
+  or a 5xx), the error says the key may exist and where to look. When a key was revoked but
+  its context could not be removed, the error says the key is revoked.
+- `ctx key create --force` replaces a password context only. It never replaces a key context
+  or the `--from` context. The replaced context's stored password is removed, unless another
+  context uses it, and the output says which.
+- `ctx add --auth api-key` refuses a second context for a service account that already has
+  one on that Prism Central, as `ctx key create` does.
+- `ctx login` with a different key than the stored one stops recording the id of the key
+  `ctx key create` made, and prints it. With nothing stored to compare with, the id is kept
+  and the login says so.
+- A config file that holds a context with `auth = "api-key"` cannot be read by 0.3.0 or
+  earlier, which refuse the whole file. A file with password contexts only is unchanged and
+  still reads there.
+- Messages about a context that uses an API key say API key and `NUTSH_API_KEY`: a refused
+  key, a missing key, the login box, and the warning when a stored key cannot be deleted.
 - An action that creates something runs on an empty table, and no longer needs a row under
-  the cursor that it had nothing to do with.
+  the cursor that it had nothing to do with. With rows marked it is sent once, not once per
+  marked row, and the marks stay.
 
 ### ✨ New
 
 - The catalog follows `clustermgmt` v4.4 and `security` v4.2. Security Profiles, new in
-  `security` v4.2, is a kind: `:security-profiles`. A Prism Central that serves only the older
-  versions is stepped down to as before, and says the new kind needs `security` v4.2.
+  `security` v4.2, is a kind: `:security-profiles`. On a Prism Central that serves only the
+  older versions nutsh steps down to them as before, and the new kind says it needs `security`
+  v4.2.
+- Security Profiles shows the cluster, its profile and how many nodes the last change failed
+  on, and the detail pane lists those nodes with the error. Changing a cluster's profile asks
+  first: the question names the cluster and the line under it says the profile it would set.
+  The form offers Standard, Elevated and Strict only. `NOT_SET` and `NOT_SUPPORTED` are what a
+  cluster reports, not something to send.
+- A confirmation over an edit form says what the edit changes. Each changed field is one line
+  beside the value it replaces. A change inside a JSON field is shown by its path. A form sent
+  as it opened says so. Passwords and secrets are shown as `(not shown)`. This applies to
+  every update that asks, and to any update a guardrail rule puts a confirm on.
+- A confirm on an action the API counts by the minute says so, and for several rows says how
+  long they will take. Today the only such action that asks on its own is the Security
+  Profiles update, at one a minute.
 
-### 🔒 Security
-
-- `--check -c a,b` no longer presents `NUTSH_PASSWORD` to every context it names. The
-  variable is the first context's password; the others are read from the secret store.
-- A stored API key is kept apart from a stored password for the same account name, so
-  neither can be sent in the other's place.
-- With several Prism Centrals joined, a row that has left the session's own table is no
-  longer acted on in another Prism Central that holds the same id.
-- On a Prism Central that hands out no session cookie, where every request carries the
-  credential, at most two requests carry it at once, so a credential that stops being accepted
-  mid-session is refused at most twice before everything stops.
-- With several Prism Centrals joined, an action is judged by the rows it will run on and not
-  by the row under the cursor: marked rows of a read-only or guardrail-denied context refuse
-  the whole action, a `[[guardrails]]` rule scoped to a joined context sets the confirm on
-  that context's rows, and an action in a table opened from a joined context's row is
-  confirmed, sent and journalled against that Prism Central. An action on a row of a context
-  that is no longer joined is refused rather than sent to the session.
-- A `[[guardrails]]` rule can raise the confirm an action asks for but no longer lower it:
-  `confirm = "yes"` or `"none"` on `delete` still asks for the name.
-- The recorded fixtures no longer spell out a cluster name, two switch names, drive serials
-  and licence identifiers that the recorder had left in event text, in JSON carried as a
-  string and under keys it did not know. Earlier releases and the git history still contain
-  them. They also contain one of the licence identifiers in a comment of
-  `crates/catalog/curated.toml`.
-- Dependencies updated for five advisories: `rustls-webpki` and `webpki-root-certs`
-  (distrusted intermediates), `url`, `cookie` and `ctutils`.
+- Windows: nutsh builds for Windows (`x86_64-pc-windows-msvc`). No Windows binary is
+  published yet. The config file lives in `%APPDATA%\nutsh\config.toml`; secrets, cache and
+  logs live under `%LOCALAPPDATA%\nutsh`. `NUTSH_CONFIG`, `XDG_CONFIG_HOME` and
+  `XDG_STATE_HOME` still take precedence.
+- Windows: passwords and API keys are stored in the Windows Credential Manager, on this
+  computer only. There is no file fallback behind it. `NUTSH_KEYRING=0` uses the file store,
+  which Windows does not protect with a file mode.
 
 ### 🐛 Fixed
 
@@ -74,9 +95,99 @@ Sections: ✨ new · 🐛 fixed · 🔒 security · ⚡ performance · 🎨 look
 - `ctx add --force` keeps the replaced context's skin, as it keeps its read-only setting.
 - An update form opened with one row marked starts from that row's values instead of the
   cursor's, and `esc` on a form opened from the detail pane returns to the pane.
+- With several Prism Centrals joined, an action that creates something goes to the session's
+  own Prism Central. In a table opened from a joined context's row it goes to that context.
+  0.3.0 sent it to the Prism Central of the row under the cursor. The form title, the confirm and
+  the status line now name the Prism Central that receives it.
+- With several Prism Centrals joined, a confirm over marked rows from more than one of them
+  puts each row after its Prism Central (`on dr: web-01`). Past five rows a last line counts
+  the rest per Prism Central. The `a` menu's title names the Prism Central of its row first,
+  and the status lines for an action and for its finished task name it too.
+- With several Prism Centrals joined, the bulk limit counts every marked row whichever Prism
+  Central it is on, and each row is held to the limit of its own context.
+- `a` on a pane that shows an action's answer no longer opens the menu over the table row
+  behind it.
+- The Contexts screen's last column is headed SECRET. It was PASSWORD.
+- With `-c a,b`, a second context with nothing stored is told to run `ctx login`. It is no
+  longer told to set a variable that is read for the first context only.
+- `NUTSH_PASSWORD` or `NUTSH_API_KEY` set to an empty value counts as not set, and the stored
+  secret is used.
+- Removing or replacing a context no longer deletes a stored password or key that another
+  context on the same account still uses.
+- `nutsh ctx add --help` describes `--host`. It printed a code comment there.
+- The confirm box no longer loses the end of its question. It grows to the width the question
+  needs, and in a narrow terminal it shortens the name and keeps `[y/N]`. Where the row's name
+  must be typed, the name is kept whole.
+- In a form, the first Right on a choice field that is empty lands on the first option. It
+  used to skip to the second.
+
+### 🔒 Security
+
+- `--check -c a,b` no longer presents `NUTSH_PASSWORD` to every context it names. The
+  variable is the first context's password; the others are read from the secret store.
+- A stored API key has its own file under `secrets/apikey/`, apart from the passwords. A key
+  filed there is never sent as a password, and no password is sent in its place. A key filed
+  beside the passwords by a build made before this release is still read while the key has no
+  file of its own, and that file is removed when the key is stored again or its context is
+  removed. nutsh says when it removes it: a `note:` on stderr, or a line in the Contexts
+  screen. Until then that file has the name of a password stored for a user literally named
+  `apikey_ACCOUNT` on the same host and port, and either can be read as the other.
+  `docs/reference.md` has the details.
+- With several Prism Centrals joined, a row that has left the session's own table is no
+  longer acted on in another Prism Central that holds the same id. When a request is due and
+  nutsh no longer holds the row's document, the request is not sent. The status line and
+  `:journal` say the row was skipped.
+- A bulk that goes out short says so, with or without a joined Prism Central: the other rows
+  are still sent, the status line counts what started and what was not sent, and it keeps
+  naming the first row that was not.
+- An action started from the detail pane or from the `⏎` picker runs on the row that pane or
+  picker is over, in that row's Prism Central. It used to run on the marked rows, or on
+  whatever row a refresh had put under the cursor. The marks are not used by it and not
+  cleared by it. If the row is gone the action is refused and says so.
+- The `a` menu on a table with nothing marked keeps the row it was opened on. An action
+  chosen there runs on that row, even when a refresh has put another row under the cursor. A
+  menu opened on an empty table acts on no row that arrives later.
+- On a page, a pane acts only on the rows it draws. A joined Prism Central's rows for the
+  same kind can no longer be reached from it.
+- On a Prism Central that hands out no session cookie, where every request carries the
+  credential, at most two requests carry it at once, so a credential that stops being accepted
+  mid-session is refused at most twice before everything stops.
+- An action is judged by the rows it will run on and not by the row under the cursor: one
+  marked row the action cannot run on refuses the whole action. With several Prism Centrals
+  joined, marked rows of a read-only or guardrail-denied context refuse the whole action
+  too, a `[[guardrails]]` rule scoped to a joined context sets the confirm on
+  that context's rows, and an action in a table opened from a joined context's row is
+  confirmed, sent and journalled against that Prism Central. An action on a row of a context
+  that is no longer joined is refused rather than sent to the session.
+- A `[[guardrails]]` rule can raise the confirm an action asks for but no longer lower it:
+  `confirm = "yes"` or `"none"` on `delete` still asks for the name.
+- A request is never paced faster than the slowest rate declared for it by any GA API version
+  the Prism Central can be pinned at. The catalog carries that rate for each operation, and a
+  kind's list and its read by id share the slower of their two rates. The cost is on current
+  Prism Centrals, where some requests are now paced below what the newest version allows:
+  the lists of Alerts, Audits and Events at 2 a second (was 5), of Network Controllers at 1
+  (was 5) and of System User Passwords at 3 (was 7), and creating, updating and deleting a Key
+  Management Server at 2 (was 5). Route Tables is listed at 2 (was 5), the rate every GA version
+  declares for its read by id.
+- The recorded fixtures no longer spell out a cluster name, two switch names, drive serials
+  and licence identifiers that the recorder had left in event text, in JSON carried as a
+  string and under keys it did not know. Earlier releases and the git history still contain
+  them. They also contain one of the licence identifiers in a comment of
+  `crates/catalog/curated.toml`.
+- Dependencies updated for eight advisories: `serde_json` (three), `rustls-webpki` and
+  `webpki-root-certs` (distrusted intermediates), `url`, `cookie` and `ctutils`.
 
 ### 📦 Release
 
+- CI checks the coverage tables in `README.md` and `docs/coverage.md` for drift, as `make ci`
+  already did, and `make ci` uses `--locked` like CI. A test holds the two together.
+- A push to `main` is no longer cancelled by the next one, so every commit on `main` gets a CI
+  result of its own.
+- `CONTRIBUTING.md` has the full steps for cutting a release.
+- CI has a `check (windows-latest)` job that runs clippy and the tests on Windows. It is not a
+  required check.
+- A demo fixture directory named after a task id spells the colon as `%3A`, so the repository
+  can be checked out on Windows.
 - `cargo xtask record` and `cargo xtask scrub` mask a recording as a whole: a value that one
   document holds hashed is taken out of every other document, across recordings. Licence
   identifiers are replaced by numbered placeholders. `scrub` accepts recordings only, and two

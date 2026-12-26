@@ -193,6 +193,13 @@ pub fn now_secs() -> u64 {
 /// `None` key means one `tracing::warn!`, nothing read, nothing written, and a program
 /// otherwise unchanged.
 pub fn slug(name: &str) -> Option<String> {
+    slug_on(name, cfg!(windows))
+}
+
+/// [`slug`], with the platform passed in. On Windows a name it would refuse as a directory -
+/// a device name such as `nul` or `com1`, a trailing dot - is keyed by its hash like any other
+/// name that cannot be used as written. Every character a slug keeps is legal there.
+fn slug_on(name: &str, windows: bool) -> Option<String> {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." {
         return None;
@@ -209,10 +216,18 @@ pub fn slug(name: &str) -> Option<String> {
             }
         })
         .collect();
-    if clean == name && clean.len() <= MAX_SLUG {
+    let refused = windows && nutsh_config::paths::windows_refuses(&clean);
+    if clean == name && clean.len() <= MAX_SLUG && !refused {
         return Some(clean);
     }
     let head = &clean[..clean.len().min(MAX_SLUG)];
+    // An underscore first, so the device name is no longer the whole stem; the hash after it
+    // ends the name in something other than a dot.
+    let head = if refused {
+        format!("_{head}")
+    } else {
+        head.to_string()
+    };
     Some(format!("{head}-{:016x}", fnv1a64(name)))
 }
 
@@ -705,6 +720,32 @@ pub fn sweep(root: &Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A context may be called `nul` or `lab.`: `valid_name` allows both, and Windows makes a
+    /// directory of neither. There the key is the hash form; anywhere else, and for every
+    /// ordinary name on Windows too, it is the name as written.
+    #[test]
+    fn a_name_windows_refuses_is_hashed_there_and_only_there() {
+        for name in ["nul", "CON", "aux.cache", "com1", "LPT9.x", "lab.", "..."] {
+            assert_eq!(slug_on(name, false).as_deref(), Some(name), "{name}");
+            let key = slug_on(name, true).expect("a key");
+            assert!(key.starts_with(&format!("_{name}-")), "{name}: {key}");
+            assert!(!nutsh_config::paths::windows_refuses(&key), "{name}: {key}");
+        }
+        for name in [
+            "lab",
+            "pc-7.6_lab",
+            "console",
+            "com0",
+            "com10",
+            "null",
+            "a.nul",
+        ] {
+            assert_eq!(slug_on(name, true).as_deref(), Some(name), "{name}");
+        }
+        assert_eq!(slug_on("a/b", true), slug_on("a/b", false));
+        assert_eq!(slug_on("..", true), None);
+    }
 
     /// `.` and `..` are outright rejections, never hashed keys. `valid_name` permits `.`, so
     /// `..` is a legal context name, and a hashed key would silently name a directory the user

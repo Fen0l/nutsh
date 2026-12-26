@@ -241,6 +241,10 @@ pub struct Live {
     pub(crate) can_i: CanICell,
     /// `q` was pressed once with a watch still running; the next one quits.
     pub(crate) quit_asked: bool,
+    /// The last bulk, when it went out with fewer requests than it had rows: what the lines
+    /// reporting those requests still have to say about the rest. Beside the journal whose
+    /// ids it holds, so the two are replaced together.
+    pub(crate) short: Option<Short>,
 }
 
 impl Drop for Live {
@@ -315,6 +319,18 @@ impl Live {
             }
         }
         std::borrow::Cow::Owned(out)
+    }
+
+    /// The table a cursor in a view over `key` moves through, which is the table that view
+    /// draws: every joined context's rows for a table view, the session's own alone for a
+    /// page's pane. One answer for the frame, the cursor and the action's subjects, so a row
+    /// that is not drawn can be neither selected nor acted on.
+    pub(crate) fn shown(&self, key: &TableKey, pane: bool) -> std::borrow::Cow<'_, Table> {
+        if pane {
+            std::borrow::Cow::Borrowed(self.store.table(key))
+        } else {
+            self.merged(key)
+        }
     }
 
     /// The row id a merged table gives a peer's row: the context, a tab, the extId. No extId
@@ -582,6 +598,13 @@ pub struct App {
     pub palette: Option<Palette>,
     /// The child-kind picker `enter` opens over a row, while it is open.
     pub picker: Option<Picker>,
+    /// The row the open picker was opened over. Held from the moment it opens, because the
+    /// table's cursor is an index and a list cycle can put another row under it while the box
+    /// is being read.
+    pub(crate) picker_row: Option<Anchor>,
+    /// What the open `a` menu was opened over, set each time one opens and read only while
+    /// it is open: what an action chosen in it runs on.
+    pub(crate) menu_over: Over,
     /// The entity pane, while it is open; it owns a subscription of its own.
     pub detail: Option<Detail>,
     /// The `:skin` list, while it is open.
@@ -753,6 +776,52 @@ pub(crate) struct Pending {
     /// body: `$ext_id` is *the row's*, so the body is built once per row in `run_pending` and
     /// a bulk cannot send the cursor's id to every one of them.
     pub(crate) entered: Option<HashMap<&'static str, String>>,
+    /// The action was started over one held row - a detail pane's, a picker's, a menu's - and
+    /// not over the table's marks or cursor. The marks were not what it was gathered from,
+    /// so it does not spend them.
+    pub(crate) anchored: bool,
+}
+
+/// One row, held by what it is rather than by where the cursor is: the table it is in, in the
+/// context it was listed from, and its own extId.
+///
+/// What a detail pane and the `⏎` picker are over, and the `a` menu when nothing is marked. An
+/// action started from any of them runs on this row, whatever the table's cursor and marks
+/// have become since it was opened.
+#[derive(Debug, Clone)]
+pub(crate) struct Anchor {
+    /// Carries the peer's name for a row of a joined context, so `ext_id` is bare and
+    /// [`Live::locate`] reads whose it is off the key.
+    pub(crate) key: TableKey,
+    pub(crate) ext_id: String,
+}
+
+/// What an action is started over: where its rows come from.
+#[derive(Debug, Clone)]
+pub(crate) enum Over {
+    /// One held row: a detail pane's, the `⏎` picker's, or the one the `a` menu was opened
+    /// on with nothing marked. The table's cursor is an index and moves under an open box.
+    Row(Anchor),
+    /// The marks, or with none the row under the cursor, read at the moment the action
+    /// starts: a key pressed on the table, and a menu opened over marks, which are extIds
+    /// and which nothing can change while the menu is open.
+    Table,
+    /// No row at all: a menu opened on an empty table. Rows that land under it are not what
+    /// it was opened on.
+    NoRow,
+}
+
+/// A bulk that went out short, for the status lines that follow it.
+///
+/// The line that says a row was not sent is replaced within the second by the answer to the
+/// first request that was, and the status line is the one place a skipped row is on screen
+/// without being looked for. So every line about a request of that bulk carries the note.
+#[derive(Debug, Clone)]
+pub(crate) struct Short {
+    /// The requests the bulk did send.
+    pub(crate) journals: Vec<JournalId>,
+    /// What was not sent, in the status line's own words.
+    pub(crate) note: String,
 }
 
 /// Where the body's cursor is, whichever view it is in.
@@ -771,6 +840,9 @@ struct Cursor<'a> {
     /// What `/` has narrowed the view to. `None` on a page's pane, which has no `/` of its own,
     /// and on an unfiltered table.
     filter: Option<&'a nutsh_core::search::Query>,
+    /// The cursor is in a page's pane, which draws the session's own table and never the
+    /// merged one: what [`Live::shown`] is asked with.
+    pane: bool,
 }
 
 /// What `[KIND]` on the command line named: a kind, or a feature page.
@@ -908,6 +980,7 @@ impl App {
                 sort: view.sort,
                 marks: Some(&view.marks),
                 filter: view.query(),
+                pane: false,
             }),
             View::Page(page) => {
                 let pane = page.focused()?;
@@ -918,6 +991,7 @@ impl App {
                     sort: None,
                     marks: None,
                     filter: None,
+                    pane: true,
                 })
             }
         }
@@ -938,7 +1012,7 @@ impl App {
     pub fn selected_ext_id(&self) -> Option<String> {
         let live = self.live.as_ref()?;
         let cursor = self.cursor_table()?;
-        let table = live.merged(cursor.key);
+        let table = live.shown(cursor.key, cursor.pane);
         crate::table::order(
             &table,
             &cursor.columns,
@@ -1027,7 +1101,7 @@ impl App {
                 // Whatever has focus, and whatever the sidebar's filter is doing - a digit is
                 // unbound in the body and in the menu's own key set, so it can be the one
                 // gesture that always means "take me to group N". Not while a term is being
-                // typed, in either pane: `10.12` is an address, and a jump to group 1 in the
+                // typed, in either pane: `192.0` is an address, and a jump to group 1 in the
                 // middle of it would be the app disagreeing with the cursor on screen.
                 Key::Char(c)
                     if c.is_ascii_digit() && !self.sidebar.filtering && !self.filtering() =>

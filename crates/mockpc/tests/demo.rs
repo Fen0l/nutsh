@@ -97,7 +97,7 @@ fn at_t0(site: &Site) -> Store {
 
 /// `Store` has no key iterator on purpose; the table gives every file's key.
 fn key_of(path: &str) -> String {
-    format!("/{}", path.strip_suffix(".json").unwrap_or(path))
+    nutsh_mockpc::key_of_file(path)
 }
 
 /// `(key, value, path-for-the-message)` for every scalar in a store, derived lists included.

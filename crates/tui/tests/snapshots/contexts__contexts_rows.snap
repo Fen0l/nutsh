@@ -9,7 +9,7 @@ expression: "app.snapshot(100, 17).unwrap()"
 │Kind:       Contexts                                                    │         tasks ▶ - running
 │Count:      2 contexts                                                  │
 ╰────────────────────────────────────────────────────────────────────────╯                v0.3.0 · -
-   NAME           JOINED  HOST             USER       CLUSTER        FLAGS              PASSWORD
+   NAME           JOINED  HOST             USER       CLUSTER        FLAGS              SECRET
 >* lab            session pc.lab.example   admin      -              insecure           stored
    prod           [ ]     pc.lab.example   admin      -              insecure           -
 

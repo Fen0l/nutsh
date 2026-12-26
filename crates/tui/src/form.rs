@@ -9,7 +9,9 @@ use std::collections::HashMap;
 
 use nutsh_catalog::{Field, FieldType, Kind};
 use nutsh_core::store::Failure;
+use serde_json::Value;
 
+use crate::confirm::Change;
 use crate::key::Key;
 use crate::palette::window;
 use crate::text::{Edit, Input};
@@ -79,6 +81,17 @@ impl Form {
         let values = visible
             .iter()
             .map(|f| match (current.get(f.name), &f.ty, f.value) {
+                // What the entity reports and a curated list leaves out is a state, not a
+                // choice: the field opens empty, so an untouched submit cannot send it back.
+                // Only a curated list: a generated one is the schema's own, known by the `$`
+                // placeholders every generated list carries, and a value it does not have is
+                // one a newer Prism Central reports. That opens as what the row has, as
+                // every other value does, and an untouched submit keeps it.
+                (Some(now), FieldType::Enum(vs), _)
+                    if !vs.contains(&now.as_str()) && !vs.iter().any(|v| v.starts_with('$')) =>
+                {
+                    Input::default()
+                }
                 (Some(now), _, _) => Input::from(now.as_str()),
                 (_, _, Some(v)) if !v.starts_with('$') => Input::from(v),
                 // Nothing invented over an existing entity: see above.
@@ -159,12 +172,14 @@ impl Form {
                 }
                 let current = values
                     .iter()
-                    .position(|v| *v == self.values[self.selected].as_str())
-                    .unwrap_or(0);
-                let next = if key == Key::Right {
-                    (current + 1) % values.len()
-                } else {
-                    (current + values.len() - 1) % values.len()
+                    .position(|v| *v == self.values[self.selected].as_str());
+                // An empty field is before the first option and after the last, so the first
+                // `→` lands on the first rather than skipping it.
+                let next = match (current, key == Key::Right) {
+                    (Some(at), true) => (at + 1) % values.len(),
+                    (Some(at), false) => (at + values.len() - 1) % values.len(),
+                    (None, true) => 0,
+                    (None, false) => values.len() - 1,
                 };
                 self.values[self.selected] = Input::from(values[next]);
                 self.error = None;
@@ -243,6 +258,263 @@ fn offered(values: &'static [&'static str]) -> Vec<&'static str> {
         values.to_vec()
     } else {
         kept
+    }
+}
+
+/// Whether what a field holds is kept off the screen once the form has closed.
+///
+/// By the last segment of the body path, which is the property's own name in the schema: the
+/// catalog has no type for a secret, and `password`, `clientSecret`, `privateKeyPassphrase`
+/// and `credentialDetails` are how the specs spell one. The form itself draws what is typed;
+/// the confirm is a second place, and it stays up while somebody is asked to look.
+/// `tests::every_secret_in_the_catalog_is_one_this_knows` is what a new spelling fails.
+pub fn is_secret(f: &Field) -> bool {
+    if !matches!(f.ty, FieldType::Text | FieldType::Json(_)) {
+        return false;
+    }
+    secret_key(f.name.rsplit('.').next().unwrap_or(f.name))
+}
+
+/// Whether a key names a secret, wherever it sits in a document: by the names the cache, the
+/// recorder and the generator share, so a name that is a secret to them is one here, and by
+/// the spellings that list does not have, which the request schemas use for a shared key or
+/// an SNMP secret. The guest customization object is one whole: its payload is base64, which
+/// no walk can judge field by field. It judges the name; [`hidden`] is what judges a value
+/// under it.
+fn secret_key(key: &str) -> bool {
+    const ALSO: &[&str] = &[
+        "presharedkey",
+        "storageaccountkey",
+        "productkey",
+        "authkey",
+        "privkey",
+        "communitystring",
+    ];
+    let low = key.to_ascii_lowercase();
+    nutsh_catalog::secret::is_secret_name(key)
+        || key == nutsh_catalog::secret::OPAQUE_KEY
+        || ALSO.iter().any(|end| low.ends_with(end))
+}
+
+/// What stands where a secret would be.
+const NOT_SHOWN: &str = "(not shown)";
+
+/// Whether a value under a key that names a secret is kept off the screen. A flag, a number
+/// and an absence describe a secret and cannot carry one, and a confirm that hides
+/// `isPasswordRemoteLoginEnabled` hides which way it is about to be switched.
+fn hidden(secret: bool, value: &Value) -> bool {
+    secret && !matches!(value, Value::Bool(_) | Value::Number(_) | Value::Null)
+}
+
+/// Whether an object is a pair whose `name` or `key` names a secret, which makes its `value`
+/// one: `{"name": "password", "value": …}` has no secret key of its own.
+fn names_a_secret(pair: &serde_json::Map<String, Value>) -> bool {
+    ["name", "key"]
+        .iter()
+        .any(|k| pair.get(*k).and_then(Value::as_str).is_some_and(secret_key))
+}
+
+/// Whether the value under `key` in `pair` is a secret by where it sits.
+fn secret_at(pair: bool, key: &str) -> bool {
+    secret_key(key) || (pair && key == "value")
+}
+
+/// What an edit's form would send, a line a field, for the confirm to show.
+///
+/// `entered` is what the form holds and `current` what the row has, both by field name. A field
+/// that holds something else than the row has is a change, shown with what it replaces; one the
+/// row has no value for is shown alone. A field left empty is sent as an absence and is no
+/// line at all.
+///
+/// A document is compared as what it says, because that is what is sent: `build_body` parses
+/// it, so spacing is not a change. A change inside one is a line for each place that differs,
+/// named by its path, and the document is never printed: the head of a long one is the same
+/// whether it changed or not.
+///
+/// A form submitted as it opened changes nothing and is sent all the same, so the confirm
+/// would be a question about nothing. It says so: the one field with its value where the form
+/// has one field, a count where it has several, because a list of values nobody touched is
+/// read as a list of changes.
+pub fn changes(
+    fields: &[Field],
+    entered: &HashMap<&'static str, String>,
+    current: &HashMap<&'static str, String>,
+) -> Vec<Change> {
+    let mut changed = Vec::new();
+    let mut kept = Vec::new();
+    for f in fields.iter().filter(|f| !f.hidden) {
+        let Some(new) = entered.get(f.name).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let label = nutsh_core::actions::label_of(f).to_string();
+        let now = current.get(f.name);
+        if is_secret(f) {
+            // Never beside what it replaces: the old value is a secret as well.
+            if now.is_some_and(|now| same(f, now, new)) {
+                kept.push(Change::Kept {
+                    label,
+                    value: NOT_SHOWN.to_string(),
+                });
+            } else {
+                changed.push(Change::Set {
+                    label,
+                    new: NOT_SHOWN.to_string(),
+                    now: None,
+                });
+            }
+            continue;
+        }
+        match now {
+            Some(now) if same(f, now, new) => kept.push(Change::Kept {
+                label,
+                value: whole(new),
+            }),
+            Some(now) => match documents(f, new, now) {
+                Some((new, now)) => differences(&label, false, &new, &now, &mut changed),
+                None => changed.push(Change::Set {
+                    label,
+                    new: whole(new),
+                    now: Some(whole(now)),
+                }),
+            },
+            None => changed.push(Change::Set {
+                label,
+                new: whole(new),
+                now: None,
+            }),
+        }
+    }
+    if !changed.is_empty() {
+        return changed;
+    }
+    match kept.len() {
+        0 | 1 => kept,
+        n => vec![Change::Note(format!(
+            "nothing changed: {n} fields are sent as they are"
+        ))],
+    }
+}
+
+/// A field's value as the line shows it where it is shown whole: itself, unless it is a
+/// document with a secret somewhere inside it, which a line that prints the document would
+/// print too. Then it is the document with each secret replaced, so that the rest of what is
+/// about to be sent can still be read.
+fn whole(text: &str) -> String {
+    let Ok(mut document) = serde_json::from_str::<Value>(text) else {
+        return text.to_string();
+    };
+    if redact(false, &mut document) {
+        document.to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// Replaces every secret in `value`, and says whether there was one.
+fn redact(secret: bool, value: &mut Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            let pair = names_a_secret(map);
+            let mut any = false;
+            for (key, inner) in map.iter_mut() {
+                any |= redact(secret || secret_at(pair, key), inner);
+            }
+            any
+        }
+        Value::Array(items) => {
+            let mut any = false;
+            for item in items {
+                any |= redact(secret, item);
+            }
+            any
+        }
+        text @ Value::String(_) if secret => {
+            *text = Value::String(NOT_SHOWN.to_string());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Both sides of a `Json` field as documents, when both are.
+fn documents(f: &Field, new: &str, now: &str) -> Option<(Value, Value)> {
+    if !matches!(f.ty, FieldType::Json(_)) {
+        return None;
+    }
+    Some((
+        serde_json::from_str(new).ok()?,
+        serde_json::from_str(now).ok()?,
+    ))
+}
+
+/// Whether the field holds what the row has: as a document where it is one, as text otherwise.
+fn same(f: &Field, now: &str, new: &str) -> bool {
+    now == new || documents(f, new, now).is_some_and(|(new, now)| new == now)
+}
+
+/// One [`Change`] for each place two documents differ, the path to it after the field's label.
+///
+/// Objects are walked key by key and arrays of one length item by item; anything else that
+/// differs is one line, so an array that grew is a line and not one for every item after the
+/// insertion. `secret` is whether the key this value sits under names one.
+fn differences(at: &str, secret: bool, new: &Value, now: &Value, out: &mut Vec<Change>) {
+    match (new, now) {
+        (Value::Object(new), Value::Object(now)) => {
+            let pair = names_a_secret(new) || names_a_secret(now);
+            for (key, value) in new {
+                let at = under(at, key);
+                let secret = secret || secret_at(pair, key);
+                match now.get(key) {
+                    Some(old) => differences(&at, secret, value, old, out),
+                    None => out.push(Change::Set {
+                        label: at,
+                        new: briefly(secret, value),
+                        now: None,
+                    }),
+                }
+            }
+            for (key, old) in now.iter().filter(|(key, _)| !new.contains_key(*key)) {
+                out.push(Change::Set {
+                    label: under(at, key),
+                    new: "(removed)".to_string(),
+                    now: Some(briefly(secret || secret_at(pair, key), old)),
+                });
+            }
+        }
+        (Value::Array(new), Value::Array(now)) if new.len() == now.len() => {
+            for (n, (value, old)) in new.iter().zip(now).enumerate() {
+                differences(&format!("{at}[{n}]"), secret, value, old, out);
+            }
+        }
+        _ if new == now => {}
+        _ => out.push(Change::Set {
+            label: at.to_string(),
+            new: briefly(secret, new),
+            now: Some(briefly(secret, now)),
+        }),
+    }
+}
+
+/// `at` one key deeper: `Nodes › nodeList`, then `Nodes › nodeList[0].name`.
+fn under(at: &str, key: &str) -> String {
+    if at.contains(" › ") {
+        format!("{at}.{key}")
+    } else {
+        format!("{at} › {key}")
+    }
+}
+
+/// A value inside a document in a few cells: a scalar as the document writes it, quotes and
+/// all, so that `"3"` and `3` are not one line; a container as its size; and nothing of a
+/// text or a container that sits under a key that names a secret.
+fn briefly(secret: bool, value: &Value) -> String {
+    if hidden(secret, value) {
+        return NOT_SHOWN.to_string();
+    }
+    match value {
+        Value::Object(map) => format!("{{{} keys}}", map.len()),
+        Value::Array(items) => format!("[{} items]", items.len()),
+        scalar => scalar.to_string(),
     }
 }
 
@@ -369,6 +641,437 @@ mod tests {
                 name: name.to_string(),
             })
             .collect()
+    }
+
+    /// Seven text fields and one the form never shows.
+    static EDIT: &[Field] = &[
+        text("name", "Name", false),
+        text("description", "", false),
+        text("c", "C", false),
+        text("d", "D", false),
+        text("e", "E", false),
+        text("f", "F", false),
+        text("g", "G", false),
+        text("owner", "Owner", true),
+    ];
+
+    const fn text(name: &'static str, label: &'static str, hidden: bool) -> Field {
+        Field {
+            name,
+            label,
+            ty: FieldType::Text,
+            required: false,
+            value: None,
+            hidden,
+        }
+    }
+
+    fn values(pairs: &[(&'static str, &str)]) -> HashMap<&'static str, String> {
+        pairs.iter().map(|(k, v)| (*k, (*v).to_string())).collect()
+    }
+
+    fn lines(changes: &[Change]) -> Vec<String> {
+        changes.iter().map(Change::to_string).collect()
+    }
+
+    /// A confirm over an edit says what the edit sends: the fields that differ from the row,
+    /// each beside what it replaces, and nothing about the ones left as they were.
+    #[test]
+    fn a_change_is_shown_beside_what_it_replaces() {
+        let current = values(&[("name", "web"), ("description", "old"), ("owner", "a")]);
+        let entered = values(&[
+            ("name", "web"),
+            ("description", "new"),
+            ("c", "added"),
+            ("d", ""),
+            ("owner", "b"),
+        ]);
+        assert_eq!(
+            lines(&changes(EDIT, &entered, &current)),
+            ["description: new (now old)", "C: added"],
+            "the label, or the body path where there is none; an unchanged field, an empty \
+             one and a hidden one are no line"
+        );
+    }
+
+    /// A form submitted as it opened is still sent, so the confirm says that it changes
+    /// nothing: an empty box would be a question about nothing. One field is shown with the
+    /// value it sends again. Several are a count, because a list of values nobody touched,
+    /// under a question about a change, reads as the list of changes.
+    #[test]
+    fn a_form_sent_as_it_opened_says_so() {
+        let one = values(&[("name", "web")]);
+        assert_eq!(
+            changes(EDIT, &one.clone(), &one),
+            [Change::Kept {
+                label: "Name".into(),
+                value: "web".into()
+            }]
+        );
+        assert_eq!(
+            lines(&changes(EDIT, &one.clone(), &one)),
+            ["Name: web (unchanged)"]
+        );
+        let seven = values(&[
+            ("name", "1"),
+            ("description", "2"),
+            ("c", "3"),
+            ("d", "4"),
+            ("e", "5"),
+            ("f", "6"),
+            ("g", "7"),
+        ]);
+        assert_eq!(
+            lines(&changes(EDIT, &seven.clone(), &seven)),
+            ["nothing changed: 7 fields are sent as they are"]
+        );
+    }
+
+    /// Several marked rows are sent one body and were prefilled with nothing, so every field
+    /// the form holds is a change to each of them, and there is nothing to set it beside.
+    #[test]
+    fn over_several_rows_every_filled_field_is_a_change() {
+        let entered = values(&[("name", "web"), ("c", ""), ("e", "x")]);
+        assert_eq!(
+            lines(&changes(EDIT, &entered, &HashMap::new())),
+            ["Name: web", "E: x"]
+        );
+        assert!(changes(EDIT, &HashMap::new(), &HashMap::new()).is_empty());
+    }
+
+    /// A document, a password, a document with a password inside it, and a document of
+    /// credentials.
+    static DOCUMENTS: &[Field] = &[
+        json("nodes", "Nodes"),
+        text("password", "Password", false),
+        json("config", "Config"),
+        json("credentialDetails", "Credential details"),
+    ];
+
+    const fn json(name: &'static str, label: &'static str) -> Field {
+        Field {
+            name,
+            label,
+            ty: FieldType::Json("{}"),
+            required: false,
+            value: None,
+            hidden: false,
+        }
+    }
+
+    /// What is sent is the document, not its spacing or the order of its keys, so neither is a
+    /// change; and a change inside one is a line for the place it is at, never the document,
+    /// whose first sixty characters are the same either way.
+    #[test]
+    fn a_document_is_compared_as_what_it_says() {
+        let now = r#"{"numberOfNodes":3,"nodeList":[{"name":"a","rack":{"u":1}},{"name":"b"}],"tags":["x"]}"#;
+        let current = values(&[("nodes", now)]);
+        let spaced = r#"{ "nodeList": [{"name":"a","rack":{"u":1}}, {"name":"b"}], "tags": ["x"], "numberOfNodes": 3 } "#;
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &values(&[("nodes", spaced)]), &current)),
+            [format!("Nodes: {spaced} (unchanged)")],
+            "one field, sent as the row has it"
+        );
+        let edited = r#"{"numberOfNodes":4,"nodeList":[{"name":"a","rack":{"u":2}},{"name":"b","new":true}],"tags":["x","y"],"extra":{"k":1}}"#;
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &values(&[("nodes", edited)]), &current)),
+            [
+                "Nodes › numberOfNodes: 4 (now 3)",
+                "Nodes › nodeList[0].rack.u: 2 (now 1)",
+                "Nodes › nodeList[1].new: true",
+                "Nodes › tags: [2 items] (now [1 items])",
+                "Nodes › extra: {1 keys}",
+            ]
+        );
+        let removed =
+            r#"{"numberOfNodes":"3","nodeList":[{"name":"a","rack":{"u":1}},{"name":"b"}]}"#;
+        assert_eq!(
+            lines(&changes(
+                DOCUMENTS,
+                &values(&[("nodes", removed)]),
+                &current
+            )),
+            [
+                "Nodes › numberOfNodes: \"3\" (now 3)",
+                "Nodes › tags: (removed) (now [1 items])",
+            ],
+            "a number become a string is a change, and the line tells the two apart"
+        );
+        // Not a document on one side: the two are text, and are shown as text.
+        assert_eq!(
+            lines(&changes(
+                DOCUMENTS,
+                &values(&[("nodes", "{")]),
+                &values(&[("nodes", "{}")])
+            )),
+            ["Nodes: { (now {})"]
+        );
+    }
+
+    /// A secret is typed into a form that shows it, and that is the one place: the confirm
+    /// stays up while somebody is asked to read it, and says only that the field is set.
+    #[test]
+    fn a_secret_is_said_to_be_set_and_never_shown() {
+        let current = values(&[
+            ("password", "old-one"),
+            ("config", r#"{"user":"a","bind":{"password":"old-two"}}"#),
+            ("credentialDetails", r#"{"key":"old-three"}"#),
+        ]);
+        let entered = values(&[
+            ("password", "new-one"),
+            (
+                "config",
+                r#"{"user":"b","bind":{"password":"new-two"},"clientSecret":"new-four"}"#,
+            ),
+            ("credentialDetails", r#"{"key":"new-three"}"#),
+        ]);
+        let shown = lines(&changes(DOCUMENTS, &entered, &current));
+        assert_eq!(
+            shown,
+            [
+                "Password: (not shown)",
+                "Config › user: \"b\" (now \"a\")",
+                "Config › bind.password: (not shown) (now (not shown))",
+                "Config › clientSecret: (not shown)",
+                "Credential details: (not shown)",
+            ]
+        );
+        let all = shown.join("\n");
+        for secret in ["old-", "new-"] {
+            assert!(!all.contains(secret), "{all}");
+        }
+        // Sent as it opened: said to be unchanged, and still not shown.
+        let only = values(&[("password", "old-one")]);
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &only.clone(), &only)),
+            ["Password: (not shown) (unchanged)"]
+        );
+        // A document shown whole - typed into a field the row had nothing for, or sent as it
+        // opened - is shown with the secret inside it replaced, and the rest as it is sent.
+        let nested = values(&[(
+            "config",
+            r#"{"servers":[{"bind":{"password":"new-two"},"port":389}]}"#,
+        )]);
+        let redacted = r#"{"servers":[{"bind":{"password":"(not shown)"},"port":389}]}"#;
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &nested, &HashMap::new())),
+            [format!("Config: {redacted}")]
+        );
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &nested.clone(), &nested)),
+            [format!("Config: {redacted} (unchanged)")]
+        );
+        // A secret is one by the rule the cache and the recorder use, wherever in its name
+        // the word is, and by the spellings that rule does not know.
+        let before = values(&[(
+            "config",
+            r#"{"ntp":{"encryptionKey":"old-five"},"s3":{"secretAccessKey":"old-six"},"vpn":{"preSharedKey":"old-seven"},"snmp":{"authKey":"old-eight","communityString":"old-nine"}}"#,
+        )]);
+        let after = values(&[(
+            "config",
+            r#"{"ntp":{"encryptionKey":"new-five"},"s3":{"secretAccessKey":"new-six"},"vpn":{"preSharedKey":"new-seven"},"snmp":{"authKey":"new-eight","communityString":"new-nine"}}"#,
+        )]);
+        let shown = lines(&changes(DOCUMENTS, &after, &before));
+        assert_eq!(shown.len(), 5, "{shown:?}");
+        for line in &shown {
+            assert!(line.ends_with(": (not shown) (now (not shown))"), "{line}");
+        }
+        // A reference field can hold the reference's whole object, and that object a secret.
+        static REFERENCE: &[Field] = &[Field {
+            name: "templateVersionSpec",
+            label: "Template version spec",
+            ty: FieldType::Reference(None),
+            required: false,
+            value: None,
+            hidden: false,
+        }];
+        let before = values(&[(
+            "templateVersionSpec",
+            r#"{"createdBy":{"username":"u","password":"old-ten"}}"#,
+        )]);
+        let after = values(&[(
+            "templateVersionSpec",
+            r#"{"createdBy":{"username":"u","password":"new-ten"}}"#,
+        )]);
+        let shown = lines(&changes(REFERENCE, &after, &before));
+        let hidden = r#"{"createdBy":{"username":"u","password":"(not shown)"}}"#;
+        assert_eq!(
+            shown,
+            [format!("Template version spec: {hidden} (now {hidden})")]
+        );
+        // What a guest is customized with is a payload nothing here can read into.
+        let guest = values(&[(
+            "config",
+            r#"{"guestCustomization":{"config":{"metadata":"b2xkLXR3ZWx2ZQ=="}},"numSockets":2}"#,
+        )]);
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &guest, &HashMap::new())),
+            [
+                r#"Config: {"guestCustomization":{"config":{"metadata":"(not shown)"}},"numSockets":2}"#
+            ]
+        );
+        // A pair whose name is a secret's has no secret key of its own: its value is the one.
+        let before = values(&[("config", r#"[{"name":"password","value":"old-eleven"}]"#)]);
+        let after = values(&[("config", r#"[{"name":"password","value":"new-eleven"}]"#)]);
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &after, &before)),
+            ["Config[0] › value: (not shown) (now (not shown))"]
+        );
+        let alone = lines(&changes(DOCUMENTS, &after, &HashMap::new()));
+        assert_eq!(
+            alone,
+            [r#"Config: [{"name":"password","value":"(not shown)"}]"#]
+        );
+        let open = values(&[("config", r#"{"servers":[{"port":389}]}"#)]);
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &open, &HashMap::new())),
+            [r#"Config: {"servers":[{"port":389}]}"#],
+            "and one with none is what was typed"
+        );
+    }
+
+    /// A flag or a number under a name that holds the word describes a secret and is not
+    /// one. Hidden, the confirm would not say which way a setting is about to be switched.
+    #[test]
+    fn a_flag_that_names_a_secret_is_shown() {
+        let before = values(&[(
+            "config",
+            r#"{"isPasswordRemoteLoginEnabled":true,"encryptionKeyId":1}"#,
+        )]);
+        let after = values(&[(
+            "config",
+            r#"{"isPasswordRemoteLoginEnabled":false,"encryptionKeyId":2}"#,
+        )]);
+        let mut shown = lines(&changes(DOCUMENTS, &after, &before));
+        shown.sort();
+        assert_eq!(
+            shown,
+            [
+                "Config › encryptionKeyId: 2 (now 1)",
+                "Config › isPasswordRemoteLoginEnabled: false (now true)",
+            ]
+        );
+        // Typed into a field the row had nothing for, it is the document as it was typed.
+        assert_eq!(
+            lines(&changes(DOCUMENTS, &after, &HashMap::new())),
+            [r#"Config: {"isPasswordRemoteLoginEnabled":false,"encryptionKeyId":2}"#]
+        );
+    }
+
+    /// Every form field in the catalog whose name looks like a secret is one [`is_secret`]
+    /// keeps off the confirm, or is listed here as not being one. A spec update that adds
+    /// another spelling fails this rather than printing it.
+    #[test]
+    fn every_secret_in_the_catalog_is_one_this_knows() {
+        // An issuer's name and the id of a token, not the things themselves.
+        const NOT_SECRET: &[&str] = &["credentialIssuer", "claimTokenExtId"];
+        const LOOKS_LIKE_ONE: &[&str] = &[
+            "password",
+            "secret",
+            "passphrase",
+            "credential",
+            "privatekey",
+            "token",
+        ];
+        let mut secrets = std::collections::BTreeSet::new();
+        for kind in nutsh_catalog::KINDS {
+            for field in kind.actions.iter().flat_map(|a| a.form) {
+                let last = field.name.rsplit('.').next().unwrap_or(field.name);
+                if is_secret(field) {
+                    secrets.insert(last);
+                    continue;
+                }
+                let typed = matches!(field.ty, FieldType::Text | FieldType::Json(_));
+                let low = last.to_ascii_lowercase();
+                assert!(
+                    !typed
+                        || NOT_SECRET.contains(&last)
+                        || !LOOKS_LIKE_ONE.iter().any(|word| low.contains(word)),
+                    "{} {}: {} would be shown in a confirm",
+                    kind.id,
+                    field.name,
+                    last
+                );
+            }
+        }
+        assert_eq!(
+            secrets.into_iter().collect::<Vec<_>>(),
+            [
+                "accessInformation",
+                "certificate",
+                "certificateBundle",
+                "certificateChain",
+                "certificateInfo",
+                "clientSecret",
+                "credential",
+                "credentialDetails",
+                "guestCustomization",
+                "newPassword",
+                "password",
+                "privateKey",
+                "privateKeyPassphrase",
+                "targetSecret",
+            ]
+        );
+    }
+
+    /// An edit opens a choice on what the row has, a `$` placeholder included: it is in the
+    /// field's own list, the row was read with it, and a required field that opened empty
+    /// over it could only be sent by picking a value nobody knows to be right. So does a
+    /// value a generated list does not have, which a Prism Central newer than the list can
+    /// report: left alone, it is what the row keeps. What a curated list leaves out is the
+    /// other case - a list made narrower than the schema on purpose - and that opens empty so
+    /// it cannot be sent back.
+    #[test]
+    fn a_choice_opens_on_what_the_row_has_unless_a_curated_list_lacks_it() {
+        static FIELDS: &[Field] = &[
+            Field {
+                name: "generated",
+                label: "Generated",
+                ty: FieldType::Enum(&["LOCAL", "LDAP", "$UNKNOWN", "$REDACTED"]),
+                required: true,
+                value: None,
+                hidden: false,
+            },
+            Field {
+                name: "narrowed",
+                label: "Narrowed",
+                ty: FieldType::Enum(&["STANDARD", "STRICT"]),
+                required: true,
+                value: None,
+                hidden: false,
+            },
+            Field {
+                name: "newer",
+                label: "Newer",
+                ty: FieldType::Enum(&["VLAN", "OVERLAY", "$UNKNOWN", "$REDACTED"]),
+                required: true,
+                value: None,
+                hidden: false,
+            },
+        ];
+        let current = values(&[
+            ("generated", "$UNKNOWN"),
+            ("narrowed", "NOT_SET"),
+            ("newer", "VLAN_V2"),
+        ]);
+        let current: HashMap<&str, String> = current.into_iter().collect();
+        let mut form = Form::over("Edit", FIELDS, Some(&current));
+        assert_eq!(form.value("generated"), "$UNKNOWN");
+        assert_eq!(form.value("narrowed"), "");
+        assert_eq!(form.value("newer"), "VLAN_V2");
+        // The placeholder is left by a key and never come back to.
+        for want in ["LOCAL", "LDAP", "LOCAL"] {
+            form.key(Key::Right);
+            assert_eq!(form.value("generated"), want);
+        }
+        form.key(Key::Down);
+        form.key(Key::Right);
+        assert_eq!(
+            form.value("narrowed"),
+            "STANDARD",
+            "the first, not the second"
+        );
     }
 
     /// A `Reference` field asks for a picker instead of submitting, so `enter` on it can never

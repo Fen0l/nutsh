@@ -769,7 +769,7 @@ UVM_AVAILABLE = "Ok"
 UVM_ASSIGNED = "Ok"
 UVM_RESERVED = "Pending"
 
-# `config` is a three-armed `oneOf` whose every arm carries a username and a password: nothing
+# `config` is a `oneOf` whose every arm carries a username and a password: nothing
 # in it is a column. The endpoint is the one field that says which array this is.
 [kinds."clustermgmt.config.ExternalStorage"]
 columns = [
@@ -2445,6 +2445,59 @@ category = "Security"
 columns = [
     { header = "NAME", path = "name", kind = "Text" },
     { header = "CREATED", path = "creationTimestamp", kind = "Text" },
+]
+
+# One row per cluster, and the row has no name of its own: the schema is `clusterExtId`, `type`
+# and `failureDetails` and nothing else (`specs/security/v4.2.yaml`, `SecurityProfile`). The
+# cluster is what a profile is the profile *of*, so `name_path` reads the reference. The row's
+# name is then the cluster's extId, and the action surfaces - the menu, the confirm, the status
+# line, the task line and the journal - call the row what its CLUSTER cell shows. What reads
+# the name as it is still shows the extId: the detail pane's title, and `/`, which matches it
+# and not the cluster's name.
+#
+# The update changes the hardening of every node of that cluster, so it asks first, as the
+# other curated updates do. Its label is followed by a cluster's name for one row and by
+# `2 Security Profiles` for several, as every label is, so it says whose profile it is without
+# a preposition only the first of those could follow. The form offers the three profiles the
+# schema says can be selected
+# ("Available profiles are Standard, Elevated, and Strict"). `NOT_SET` and `NOT_SUPPORTED` are
+# in the same enum and are what a cluster *reports* - the first for one upgraded from an older
+# AOS, the second for one that has no profiles - so they are read and never sent. `required`
+# is the schema's own, which sits inside an `allOf` member where the generator does not read it.
+#
+# `failureDetails` is read-only and filled by a profile change that failed on some node: the
+# count is the column, and the pane says which software, which node and why. The node is `Text`
+# and not `Ip` on purpose: an `Ip` field puts the kind among those every address search lists,
+# and nobody looks for a profile by the address of a node its last change failed on.
+[kinds."security.config.SecurityProfile"]
+name_path = "clusterExtId"
+columns = [
+    { header = "CLUSTER", path = "clusterExtId", kind = "Reference" },
+    { header = "PROFILE", path = "type", kind = "Enum" },
+    { header = "FAILURES", path = "failureDetails", kind = "Count" },
+]
+
+[[kinds."security.config.SecurityProfile".detail]]
+title = "Profile"
+fields = [
+    { label = "Cluster", path = "clusterExtId", kind = "Reference" },
+    { label = "Profile", path = "type", kind = "Enum" },
+]
+
+[[kinds."security.config.SecurityProfile".detail]]
+title = "Failed nodes"
+fields = [
+    { label = "Software", path = "failureDetails[].softwareType", kind = "Enum" },
+    { label = "Node", path = "failureDetails[].nodeIp", kind = "Text" },
+    { label = "Error", path = "failureDetails[].errorMsg", kind = "Text" },
+]
+
+[kinds."security.config.SecurityProfile".actions."update"]
+label = "Change cluster security profile"
+danger = "medium"
+order = 20
+form = [
+    { name = "type", label = "Profile", type = "enum", values = ["STANDARD", "ELEVATED", "STRICT"], required = true },
 ]
 
 # One property. `files.v4.0.config.FileServer` declares `name` and nothing else - the whole

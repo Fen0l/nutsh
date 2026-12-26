@@ -237,6 +237,7 @@ fn write_config(dir: &Path, sites: &[(&str, MockPc)], a: &DemoArgs) -> anyhow::R
 /// carries the pid so two demos on one machine do not meet.
 fn scratch_dir() -> anyhow::Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!("nutsh-demo-{}", std::process::id()));
+    #[cfg_attr(not(unix), expect(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {

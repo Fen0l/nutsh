@@ -208,6 +208,27 @@ async fn an_action_that_answers_with_a_document_opens_the_detail_pane_over_it() 
     );
 }
 
+/// A pane over a document an action answered with is over no row. `a` there has nothing to
+/// act on, and the row under the table's cursor behind it is not what the pane is showing.
+#[tokio::test]
+async fn a_on_a_pane_over_an_answer_acts_on_nothing() {
+    let pc = MockPc::builder().start().await;
+    let mut app = tasks(&pc).await;
+    select(&mut app, "VmMigrate");
+    app.handle(Key::Char('c'));
+    app.handle(Key::Char('y'));
+    common::settle_acted(&mut app).await;
+    assert_eq!(app.mode, Mode::Detail);
+    assert!(app.detail.as_ref().unwrap().key.is_none(), "a payload pane");
+    app.handle(Key::Char('a'));
+    assert_eq!(app.mode, Mode::Detail, "no menu opened");
+    assert!(app.menu.is_none());
+    assert_eq!(
+        app.status.as_deref(),
+        Some("this pane is over no row: esc, then a")
+    );
+}
+
 /// `y` on a failed task the fixture holds: under the task's own sections - which already name
 /// the entity it touched - the alerts raised in the ten minutes either side of its start (the
 /// one at 09:50:46 is in, the one at 09:40:00 is a second outside) and a journal that says this

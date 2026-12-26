@@ -28,15 +28,36 @@ or in a container, the password goes to the file store instead, and the tests se
 make ci
 ```
 
-Four steps, and CI runs the same four on Linux and macOS:
+Four steps, the same commands with the same flags as `.github/workflows/ci.yml`:
 
 1. `cargo fmt --all --check`
-2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo test --workspace`
-4. the catalog drift check
+2. `cargo clippy --workspace --all-targets --locked -- -D warnings`
+3. `cargo test --workspace --locked`
+4. the drift check, in two halves: `cargo xtask gen-catalog` must leave
+   `crates/catalog/src/generated.rs` unchanged, then `cargo xtask gen-coverage` must leave
+   `README.md` and `docs/coverage.md` unchanged
 
-A change is not finished until all four pass. There is no separate lint job to defer to and no
-warning budget: clippy is `-D warnings`, so a warning is a failure.
+CI splits them over two jobs. `lint` runs the format and drift checks once, on Linux, and also
+checks that the release workflow matches `dist-workspace.toml`, which `make ci` does not.
+`check` runs clippy and the tests on Linux and on macOS.
+
+`xtask/tests/ci_parity.rs` reads the Makefile and the workflow and holds them together, so add
+a step to both or to neither. It follows `ci` through its prerequisites and theirs, and takes
+every command they run. Each one must be run by a step of the workflow, word for word. A step
+with an `if` or `continue-on-error`, or in a job that has one, does not count, and neither
+does a step that runs anything else beside the gate's commands. The test compares text. It
+cannot see an environment variable or a shell setting that changes what a command does.
+
+A change is not finished until all four pass. There is no warning budget: clippy is
+`-D warnings`, so a warning is a failure.
+
+`--locked` means a `Cargo.lock` that is out of step with a `Cargo.toml` fails the gate instead
+of being rewritten under you. Update it on purpose and commit it:
+
+- `cargo update --workspace` after you add a dependency or change the version. It locks what
+  is missing and does not move a crate that is already locked.
+- `cargo update -p <crate>` to move one crate that is already in the lock. It does not know a
+  dependency you have just added and stops with `did not match any packages`.
 
 ## Files you must not edit by hand
 
@@ -50,9 +71,14 @@ reverts you. Everything a person is meant to decide lives beside it and is hand-
 - `crates/catalog/nav.toml` for the menu
 - `crates/catalog/pages.toml` for the feature pages
 
+**The coverage tables are generated too.** The block between the `coverage` markers in
+`README.md` and the whole of `docs/coverage.md` come from `cargo xtask gen-coverage`, which
+reads the catalog. Run it after `cargo xtask gen-catalog` whenever the catalog changed, and
+commit the result; CI fails on a stale table as it does on a stale catalog.
+
 `specs/` itself is vendored. `specs/sync.py` downloads it from the vendor (standard library plus
 `httpx`: `python3 specs/sync.py -v`, or `uv run --with httpx specs/sync.py -v`). Follow any sync
-with `cargo xtask gen-catalog`.
+with `cargo xtask gen-catalog` and `cargo xtask gen-coverage`.
 
 ## Snapshots
 
@@ -248,10 +274,70 @@ Labels mean something. `bug`, `enhancement` and `documentation` say what kind of
 the reporter, `blocked` that it waits on something outside this repository. A milestone names
 the release an issue is meant for, and a release is cut when its milestone is empty.
 
-Releases are tags. The version in `Cargo.toml` is bumped, the `Unreleased` section of
-`CHANGELOG.md` becomes the version's section, and the tag is pushed. The release workflow builds
-the binaries and publishes the formula from that; the changelog section is the release notes,
-so the line you add in a pull request is the line users will read.
+Releases are tags, and a tag publishes: the release workflow builds the binaries, creates the
+GitHub Release and pushes the Homebrew formula from it. The changelog section is the release
+notes, so the line you add in a pull request is the line users will read.
+
+## Cutting a release
+
+The owner cuts a release. It is one pull request, then one tag. `X.Y.Z` is the new version and
+`A.B.C` the one before it.
+
+**Never search and replace the old version across the tree.** The string is not only ours. In
+`Cargo.lock` a third-party package can sit at the same version (at 0.3.0 that was
+`wezterm-color-types`), and its checksum then no longer matches. In
+`crates/mockpc/fixtures-lab/lifecycle/v4.3/resources/lcm-histories.json` the same digits occur
+inside an `entityVersion` that a Prism Central sent. Each step below names the one place it
+edits.
+
+1. **`Cargo.toml`**: `version` under `[workspace.package]`. Every crate inherits it; no other
+   manifest carries a version of ours.
+2. **`Cargo.lock`**: `cargo update --workspace`. It rewrites the entries of the workspace's own
+   crates and nothing else. `git diff Cargo.lock` must show one `version` line per workspace
+   member (eight today: `nutsh`, the six `nutsh-*` crates and `xtask`) and no `checksum` line.
+3. **Snapshots**: the header prints the version, so every frame that shows it changes. That
+   is every file in `crates/tui/tests/snapshots/` except the two `header__folded_*` frames. Do
+   not find them by searching for `vA.B.C`: in a few frames a menu covers the start of the
+   version and only its tail is drawn, so a search misses files that do change.
+   `INSTA_UPDATE=always cargo test --workspace --locked` re-records them. Review the result
+   in two reads:
+
+   ```sh
+   git diff --stat -- crates/tui/tests/snapshots | tail -1
+   git diff -U0 -- crates/tui/tests/snapshots \
+     | grep -v -e '^diff ' -e '^index ' -e '^--- a/' -e '^+++ b/' -e '^@@'
+   ```
+
+   The first must show the same number three times: N files changed, N insertions, N
+   deletions, one line per frame. The second drops the headers of the diff and prints every
+   changed line, an empty one included. It must print N pairs of lines that differ in the
+   digits of the version and in nothing else. Anything more is a regression riding along;
+   take it out of the release pull request. No `*.snap.new` may be left behind.
+4. **`README.md`**: the paragraph under `## Status` opens with the version in bold and says in
+   a clause what each release brought. Nothing checks it.
+5. **`CHANGELOG.md`**: the `## Unreleased` heading becomes `## X.Y.Z - YYYY-MM-DD`, in place.
+   No empty `## Unreleased` is left above it; the next pull request with a user-visible change
+   puts the heading back. Read the section once as release notes: it is published as written.
+6. **`make ci`**, then the pull request like any other change, and a squash merge on green CI.
+   Read the three checks on the final head before merging, macOS included: a check that is
+   still queued is not a pass.
+7. **The tag** is `vX.Y.Z`, on the merge commit on `main`, and the owner pushes it. The
+   release workflow starts on any tag that contains a version, and `dist` refuses a tag whose
+   version is not the one in `Cargo.toml`, so a tag pushed before the bump merged builds
+   nothing. There is no dry run by tag: `publish-prereleases` is on in `dist-workspace.toml`,
+   so `vX.Y.Z-rc.1` publishes a formula too.
+
+`dist plan --tag=vX.Y.Z --output-format=json` on the release branch is the local check of
+steps 1 and 5. Only a missed step 1 makes it fail: when the version in `Cargo.toml` is not the
+tag's, it exits with the error `This workspace doesn't have anything for dist to Release!`
+in place of the plan. A missed step 5 does not fail. With the heading
+still `## Unreleased` the command succeeds, `announcement_title` is the bare tag `vX.Y.Z` and
+there is no `announcement_changelog`: the plan carries no release notes. After step 5
+the title is the heading, `X.Y.Z - YYYY-MM-DD`, and `announcement_changelog` is the section
+under it. Read both.
+
+If a build job of the tag run fails for a reason outside the code, a runner that was never
+assigned for instance, re-run the failed jobs of that run; do not move or re-push the tag.
 
 ## Commits
 

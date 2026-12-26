@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The add form, or the login field, which is the same box with only its password row. Sized
+/// The add form, or the login field, which is the same box with only its secret's row. Sized
 /// to what it holds: a one-field prompt in a box for eight would read as a broken form.
 pub(super) fn draw_form(app: &App, f: &mut Frame, body: Rect) {
     let s = &app.screen;
@@ -28,16 +28,17 @@ pub(super) fn draw_form(app: &App, f: &mut Frame, body: Rect) {
     let mut lines: Vec<Line<'static>> = Vec::new();
     let (title, error) = match &s.prompt {
         Some(Prompt::Login(login)) => {
+            // Named for what the context authenticates with: what is typed here is sent as
+            // that, so a box asking a key context for a password would be asking for the
+            // wrong secret.
+            let what = nutsh_core::contexts::secret_word(app.contexts.auth(&login.name));
             lines.push(row(
                 true,
                 Some(login.cursor()),
-                "password",
+                what,
                 contexts::mask(&login.password),
             ));
-            (
-                format!("password for {}", login.name),
-                login.error.as_deref(),
-            )
+            (format!("{what} for {}", login.name), login.error.as_deref())
         }
         Some(Prompt::Add(form)) => {
             for field in contexts::FIELDS {

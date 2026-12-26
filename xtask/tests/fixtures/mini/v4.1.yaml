@@ -78,6 +78,14 @@ paths:
           description: accepted
   /mini/v4.1/config/widgets/{extId}:
     get:
+      # Tighter than the list, which declares nothing: the kind's one tier is this one.
+      x-rate-limit:
+        - type: xsmall
+          count: 2
+          timeUnit: seconds
+        - type: xlarge
+          count: 10
+          timeUnit: seconds
       parameters:
         - name: extId
           in: path

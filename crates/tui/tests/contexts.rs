@@ -629,7 +629,7 @@ async fn the_palette_returns_to_the_screen_it_was_opened_over() {
     assert_eq!(app.mode, Mode::Command);
     let frame = app.snapshot(100, 27).unwrap();
     assert!(
-        frame.contains("* lab") && frame.contains("FLAGS              PASSWORD"),
+        frame.contains("* lab") && frame.contains("FLAGS              SECRET"),
         "the rows, not the table, stay behind the palette: {frame}"
     );
     // The header describes the screen on show, not the table it was opened over.

@@ -54,6 +54,19 @@ pub fn generate(root: &Path) -> Result<()> {
         let index = since::PathIndex::load(f)?;
         for k in parsed.kinds.iter_mut() {
             k.since = index.since(&k.list_path).to_string();
+            // Before the overlay claims or copies an action, so every action carries the tier
+            // of its own endpoint wherever it ends up. The kind's one tier paces its list and
+            // its read by extId, so it is held to the older versions of both.
+            k.rate = index.tightest("get", &k.list_path, k.rate);
+            if let Some(by_id) = &k.get_path {
+                k.rate = index.tightest("get", by_id, k.rate);
+            }
+            for a in k.actions.iter_mut() {
+                a.rate = index.tightest(&a.method, &a.path, a.rate);
+            }
+        }
+        for a in parsed.unattached.iter_mut() {
+            a.rate = index.tightest(&a.method, &a.path, a.rate);
         }
         eprintln!(
             "{:<15} {:<8} {:>3} kinds{}{}",

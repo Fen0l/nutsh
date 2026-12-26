@@ -9,7 +9,7 @@ expression: frame
 │Kind:       Contexts                                                    │         tasks ▶ - running
 │Count:      30 contexts                                                 │
 ╰────────────────────────────────────────────────────────────────────────╯                v0.3.0 · -
-   NAME           JOINED  HOST             USER       CLUSTER        FLAGS              PASSWORD
+   NAME           JOINED  HOST             USER       CLUSTER        FLAGS              SECRET
    ctx08          [ ]     pc.lab.example   admin      -              insecure           stored
    ctx09          [ ]     pc.lab.example   admin      -              insecure           stored
    ctx10          [ ]     pc.lab.example   admin      -              insecure           stored

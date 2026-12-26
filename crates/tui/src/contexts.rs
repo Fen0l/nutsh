@@ -481,8 +481,10 @@ impl Screen {
                 self.prompt = None;
                 Action::Closed
             }
+            // The box is asking for a password or for an API key, and only what draws it
+            // knows which: the complaint names neither.
             Key::Enter if login.password.is_empty() => {
-                login.error = Some("password is required".into());
+                login.error = Some("nothing was typed".into());
                 Action::Handled
             }
             Key::Enter => {

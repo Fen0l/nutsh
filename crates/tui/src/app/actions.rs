@@ -8,6 +8,42 @@ pub(super) fn collection_stand_in(kind: &'static Kind) -> nutsh_prism::Entity {
     nutsh_prism::Entity::new(kind, Value::Object(Default::default()), None)
 }
 
+/// What a row is called wherever an action names it: the menu, the confirm, the status line
+/// and the journal.
+///
+/// A row a kind names by a reference - a security profile is its cluster's - is called what
+/// the cell showing that reference says, by rendering that cell: the name where the cache has
+/// one, the short stub where it does not. So no surface can call the row something the table
+/// does not. Every other kind has no such column and keeps the name it has, and so does a row
+/// with no reference, whose name is then its own id.
+pub(super) fn shown_name(
+    kind: &'static Kind,
+    entity: &nutsh_prism::Entity,
+    names: &nutsh_core::cell::Names,
+    now: std::time::SystemTime,
+) -> String {
+    kind.columns
+        .iter()
+        .find(|c| {
+            c.kind == nutsh_catalog::ColumnKind::Reference
+                && !kind.name_path.is_empty()
+                && c.path == kind.name_path
+        })
+        .map(|c| nutsh_core::cell::render_cell(c, entity, names, now).text)
+        // The cell's word for no reference at all, which names nothing.
+        .filter(|cell| cell != "-")
+        .unwrap_or_else(|| entity.name.clone())
+}
+
+/// Context names as a phrase: `lab`, `lab and dr`, `lab, dr and west`.
+fn listed(sites: &[String]) -> String {
+    match sites {
+        [] => String::new(),
+        [one] => one.clone(),
+        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+    }
+}
+
 impl App {
     /// The rows an action applies to: the marks in table order, or the row under the cursor.
     ///
@@ -22,7 +58,8 @@ impl App {
         let Some(cursor) = self.cursor_table() else {
             return Vec::new();
         };
-        let table = live.merged(cursor.key);
+        // The table the view draws, so a row that is not on the frame is never a subject.
+        let table = live.shown(cursor.key, cursor.pane);
         let ordered = crate::table::order(
             &table,
             &cursor.columns,
@@ -38,13 +75,72 @@ impl App {
                 .filter(|id| marks.contains(*id))
                 .collect(),
         };
+        let names = live.store.names();
         wanted
             .into_iter()
             .filter_map(|id| {
                 // The merged row id, not `e.ext_id`: it says which context the row is from.
-                table.rows.get(id).map(|e| (id.to_string(), e.name.clone()))
+                table.rows.get(id).map(|e| {
+                    (
+                        id.to_string(),
+                        shown_name(cursor.key.kind, e, names, self.now),
+                    )
+                })
             })
             .collect()
+    }
+
+    /// The row under the cursor as something to hold on to: what the `⏎` picker keeps while
+    /// it is open, in the shape a detail pane keeps its own row.
+    pub(super) fn anchor_under_cursor(&self) -> Option<Anchor> {
+        let row_id = self.selected_ext_id()?;
+        let key = self.cursor_table()?.key.clone();
+        // A merged row names its peer, and the key carries the name from here on.
+        let (site, ext_id) = Live::split_row_id(&row_id);
+        Some(Anchor {
+            key: match site {
+                Some(name) => key.in_context(std::sync::Arc::from(name)),
+                None => key,
+            },
+            ext_id: ext_id.to_string(),
+        })
+    }
+
+    /// The row the open detail pane is over. `None` with no pane open, and for a payload
+    /// pane, which is over no row.
+    pub(super) fn pane_anchor(&self) -> Option<Anchor> {
+        let detail = self.detail.as_ref()?;
+        Some(Anchor {
+            key: detail.key.clone()?,
+            ext_id: detail.ext_id.clone(),
+        })
+    }
+
+    /// What an action on a row would run on, and the table those rows are in: the held row
+    /// when the action is started from a surface that is over one, the marks or the cursor's
+    /// row otherwise.
+    ///
+    /// A held row the store can no longer produce is no subject at all. It is never replaced
+    /// by the row the table's cursor has moved to: the pane and the picker name one row, and
+    /// acting on another under that name is the one thing they must not do.
+    fn subjects_over(&self, anchor: Option<&Anchor>) -> Option<(TableKey, Vec<(String, String)>)> {
+        let Some(anchor) = anchor else {
+            let key = self.cursor_table()?.key.clone();
+            return Some((key, self.subjects()));
+        };
+        let live = self.live.as_ref()?;
+        let rows = live
+            .locate(&anchor.key, &anchor.ext_id)
+            .1
+            .map(|e| {
+                (
+                    anchor.ext_id.clone(),
+                    shown_name(anchor.key.kind, e, live.store.names(), self.now),
+                )
+            })
+            .into_iter()
+            .collect();
+        Some((anchor.key.clone(), rows))
     }
 
     /// Every action that runs on the row under the cursor, in the order every surface lists
@@ -57,16 +153,22 @@ impl App {
     /// The two surfaces that say they are showing what can be done to *this row* take
     /// [`App::entity_action_rows`] instead; this one is the whole set, collection-level
     /// `create` included, because the menu is where creating a thing has to stay reachable.
-    pub(super) fn action_rows(&self) -> Vec<menu::Row> {
-        let Some(cursor) = self.cursor_table() else {
-            return Vec::new();
-        };
+    ///
+    /// Over `anchor` when a surface holding one row asks, so what it greys is what `start`
+    /// would refuse for that row and not for the marks.
+    pub(super) fn action_rows(&self, anchor: Option<&Anchor>) -> Vec<menu::Row> {
         // Once, not once per action: `subjects` orders the whole table, and the list asks the
         // same question of every action the kind has.
-        let subjects = self.subjects();
-        let located = self.located(cursor.key, &subjects);
-        let mut rows: Vec<menu::Row> = cursor
-            .key
+        let Some((key, subjects)) = self.subjects_over(anchor) else {
+            return Vec::new();
+        };
+        // An action on the collection is asked of the table the view is over, as `start` asks
+        // it: a held row's key carries that row's context, and a create is not about a row.
+        let table = self
+            .cursor_table()
+            .map_or_else(|| key.clone(), |c| c.key.clone());
+        let located = self.located(&key, &subjects);
+        let mut rows: Vec<menu::Row> = key
             .kind
             .action_target()
             .actions
@@ -76,17 +178,11 @@ impl App {
                 action,
                 // What `start` will ask: an action on the collection is judged on the table,
                 // not on whichever rows happen to be under the cursor or marked.
-                reason: self
-                    .judge_located(
-                        action,
-                        cursor.key,
-                        if action.acts_on_a_row() {
-                            &located
-                        } else {
-                            &[]
-                        },
-                    )
-                    .err(),
+                reason: if action.acts_on_a_row() {
+                    self.judge_located(action, &key, &located).err()
+                } else {
+                    self.judge_located(action, &table, &[]).err()
+                },
             })
             .collect();
         menu::sort(&mut rows);
@@ -100,8 +196,8 @@ impl App {
     /// about that entity: `create` makes a *new* VM and does nothing to `web-01`. The filter is
     /// the catalog's own [`Action::acts_on_a_row`], so a curated workflow that POSTs to another
     /// kind's collection naming this row - `Create recovery point` - stays where it belongs.
-    pub(super) fn entity_action_rows(&self) -> Vec<menu::Row> {
-        let mut rows = self.action_rows();
+    pub(super) fn entity_action_rows(&self, anchor: Option<&Anchor>) -> Vec<menu::Row> {
+        let mut rows = self.action_rows(anchor);
         rows.retain(|row| row.action.acts_on_a_row());
         rows
     }
@@ -113,17 +209,51 @@ impl App {
         // here, they are in flight while the menu is being read, so the reasons are right by
         // the time `enter` is pressed.
         self.start_can_i();
-        let Some(kind) = self.cursor_table().map(|c| c.key.kind) else {
+        // What the title is about to name is what the menu holds until it closes. From a
+        // detail pane that is the pane's row; on a table with nothing marked, the row under
+        // the cursor, held because the cursor is an index and a list cycle under the open
+        // menu can put another row there.
+        let pane = self.pane_anchor();
+        let from_pane = pane.is_some();
+        let marked = self
+            .cursor_table()
+            .and_then(|c| c.marks)
+            .is_some_and(|m| !m.is_empty());
+        let over = match pane {
+            Some(row) => Over::Row(row),
+            None if marked => Over::Table,
+            None => self.anchor_under_cursor().map_or(Over::NoRow, Over::Row),
+        };
+        let anchor = match &over {
+            Over::Row(row) => Some(row),
+            Over::Table | Over::NoRow => None,
+        };
+        let Some((key, subjects)) = self.subjects_over(anchor) else {
             return;
         };
-        let subjects = self.subjects();
-        let rows = self.action_rows();
+        if from_pane && subjects.is_empty() {
+            self.status = Some("the row this pane is over is gone".into());
+            return;
+        }
+        let kind = key.kind;
+        let rows = self.action_rows(anchor);
         if rows.is_empty() {
             self.status = Some("no actions for this kind".into());
             return;
         }
         let subject = match subjects.as_slice() {
-            [(_, name)] => name.clone(),
+            // With several Prism Centrals joined a name is not enough to say which row. The
+            // context leads: the title is cut from the right, and a row named by a long
+            // name or by its extId would otherwise leave no room for it.
+            [(id, name)] => match self.live.as_ref().filter(|l| !l.peers.is_empty()) {
+                Some(live) => {
+                    let context = live
+                        .site_of(&key, id)
+                        .map_or_else(|| live.primary_name(), str::to_string);
+                    format!("{context}: {name}")
+                }
+                None => name.clone(),
+            },
             // The same wording `start` refuses with, rather than `0 Virtual Machines`: an
             // empty table has no subject, and saying so is what tells the reader why `enter`
             // will do nothing.
@@ -131,6 +261,7 @@ impl App {
             many => format!("{} {}", many.len(), kind.display),
         };
         self.menu = Some(Menu::open(subject, rows));
+        self.menu_over = over;
         self.mode = Mode::Menu;
     }
 
@@ -233,45 +364,98 @@ impl App {
         live.find_row(cursor.key, &id).map(|(_, e)| e)
     }
 
-    /// Which context the pending action's rows are on, when there are peers and the rows are
-    /// all on one: what the confirm names.
-    fn pending_site(&self) -> Option<String> {
-        let live = self.live.as_ref()?;
-        if live.peers.is_empty() {
-            return None;
+    /// The contexts the pending action will be sent to, in the order its rows name them and
+    /// each once; empty with no peer joined, when there is only one place anything can go.
+    ///
+    /// An action on the collection has no rows and still has a destination: the context of
+    /// the table it was started on.
+    fn pending_sites(&self) -> Vec<String> {
+        let Some(live) = self.live.as_ref().filter(|l| !l.peers.is_empty()) else {
+            return Vec::new();
+        };
+        let Some(pending) = self.pending.as_ref() else {
+            return Vec::new();
+        };
+        if pending.rows.is_empty() {
+            return vec![
+                pending
+                    .key
+                    .context
+                    .as_deref()
+                    .map_or_else(|| live.primary_name(), str::to_string),
+            ];
         }
-        let pending = self.pending.as_ref()?;
-        let mut sites: Vec<String> = pending
-            .rows
-            .iter()
-            .map(|(id, _)| {
-                live.site_of(&pending.key, id)
-                    .map_or_else(|| live.primary_name(), str::to_string)
-            })
-            .collect();
-        sites.dedup();
-        match sites.as_slice() {
-            [one] => Some(one.clone()),
-            _ => None,
+        let mut sites: Vec<String> = Vec::new();
+        for (id, _) in &pending.rows {
+            let site = live
+                .site_of(&pending.key, id)
+                .map_or_else(|| live.primary_name(), str::to_string);
+            if !sites.contains(&site) {
+                sites.push(site);
+            }
         }
+        sites
     }
 
-    /// The menu's `enter`, and every curated key.
+    /// What an edit's form would send, one line a field, for the confirm to show:
+    /// [`crate::form::changes`] over the pending form and the row it was opened on.
+    ///
+    /// `PUT` and `PATCH` only, for the reason [`App::prefill`] is: those are the forms that
+    /// open on what is there, so what a field holds can be told from what the row has. Several
+    /// rows were prefilled with nothing and are sent one body, so every filled field is a
+    /// change there.
+    fn pending_changes(&self) -> Vec<crate::confirm::Change> {
+        let Some(pending) = self.pending.as_ref() else {
+            return Vec::new();
+        };
+        let Some(entered) = pending.entered.as_ref() else {
+            return Vec::new();
+        };
+        let action = pending.action;
+        let Some(current) = self.prefill(action, &pending.key, &pending.rows) else {
+            return Vec::new();
+        };
+        crate::form::changes(action.form, entered, &current)
+    }
+
+    /// Every curated key: on the pane's row from a detail pane, on the marks or the cursor's
+    /// row from a table or a page.
     pub(super) fn start(&mut self, action: &'static Action) {
+        let over = self.pane_anchor().map_or(Over::Table, Over::Row);
+        self.start_over(action, over);
+    }
+
+    /// Start `action` over what the surface it was chosen on is over: the one row a pane, a
+    /// picker or a menu holds, or the marks and the cursor when that surface is the table
+    /// itself.
+    pub(super) fn start_over(&mut self, action: &'static Action, over: Over) {
         // Resolution is lazy: it starts the first time the menu, a curated key or `:can-i`
         // needs it, reporting `Unknown` until it lands.
         self.start_can_i();
-        let Some(key) = self.cursor_table().map(|c| c.key.clone()) else {
+        let Some(table) = self.cursor_table().map(|c| c.key.clone()) else {
             return;
         };
         // An action on the collection has no subject: `create` makes a new row and touches
         // none of the ones on screen, so it runs on an empty table as on a full one, and the
-        // row under the cursor is neither judged nor named for it.
-        let subjects = if action.acts_on_a_row() {
-            self.subjects()
-        } else {
-            Vec::new()
+        // row under the cursor is neither judged nor named for it. It is the table's, and
+        // goes where the table's own context says - never where a held row's does.
+        let anchored = matches!(over, Over::Row(_)) && action.acts_on_a_row();
+        let (key, subjects) = match &over {
+            _ if !action.acts_on_a_row() => (table, Vec::new()),
+            Over::Row(row) => match self.subjects_over(Some(row)) {
+                Some(found) => found,
+                None => return,
+            },
+            Over::Table => (table, self.subjects()),
+            // A menu opened on no row is still over none, whatever has landed since.
+            Over::NoRow => (table, Vec::new()),
         };
+        if anchored && subjects.is_empty() {
+            // Before the refusal is asked: with no row there is nothing to judge, and the
+            // table's cursor row is not a stand-in for the one that was held.
+            self.status = Some("the row this action was started on is gone".into());
+            return;
+        }
         if let Err(reason) = self.judge(action, &key, &subjects) {
             // Every path that could mutate writes a journal entry, including the ones that
             // never reach the network: `:journal` answers "why did nothing happen" too.
@@ -311,11 +495,21 @@ impl App {
             rows: subjects,
             body,
             entered: None,
+            anchored,
         });
         // A body first, a confirm after: what the user is confirming has to be what will be
         // sent.
         if asks {
-            self.form = Some(Form::over(action.title(), action.form, prefill.as_ref()));
+            // With several Prism Centrals joined the form says which one it is filling in a
+            // request for. A create asks no confirm, so this box is the only place the
+            // destination is on screen before the request is sent.
+            let sites = self.pending_sites();
+            let title = if sites.is_empty() {
+                action.title().to_string()
+            } else {
+                format!("{} on {}", action.title(), listed(&sites))
+            };
+            self.form = Some(Form::over(&title, action.form, prefill.as_ref()));
             self.mode = Mode::Fields;
             return;
         }
@@ -360,8 +554,9 @@ impl App {
         Some(
             self.live
                 .as_ref()
-                .and_then(|live| live.find_row(key, id))
-                .map(|(_, e)| nutsh_core::actions::current_values(action.form, e))
+                // `locate`, as the send does: the values are read off the row the body goes to.
+                .and_then(|live| live.locate(key, id).1)
+                .map(|e| nutsh_core::actions::current_values(action.form, e))
                 .unwrap_or_default(),
         )
     }
@@ -422,20 +617,66 @@ impl App {
             }
             Ok(nutsh_catalog::ConfirmKind::None) => self.run_pending(),
             Ok(strength) => {
+                let sites = self.pending_sites();
                 // An action on the collection is confirmed against the collection's name.
                 let names: Vec<String> = if pending.rows.is_empty() {
                     vec![pending.key.kind.display.to_string()]
                 } else {
                     pending.rows.iter().map(|(_, n)| n.clone()).collect()
                 };
-                let site = self.pending_site();
-                self.confirm = Some(Confirm::open(
+                // One destination goes in the prompt. Several do not: the prompt is one line
+                // of a narrow box and ends in what to press or type, which a list of contexts
+                // would push off the edge. They go on the lines under it instead.
+                let site = match sites.as_slice() {
+                    [one] => Some(one.as_str()),
+                    _ => None,
+                };
+                let changes = self.pending_changes();
+                let mut confirm = Confirm::open(
                     strength,
                     action.title(),
                     pending.key.kind.display,
                     &names,
-                    site.as_deref(),
-                ));
+                    site,
+                );
+                confirm.changes = changes;
+                // Each Prism Central paces its own requests, so the one that gets the most
+                // rows is the floor under what the tier costs the whole bulk.
+                let mut busiest = names.len();
+                if sites.len() > 1
+                    && let Some(live) = self.live.as_ref()
+                {
+                    // Rows of several Prism Centrals, and two of them can carry one name.
+                    // Set after the dialog is built from the bare names: the count and the
+                    // phrase a type-name confirm asks for are about the rows and stay so.
+                    let on = |id: &str| {
+                        live.site_of(&pending.key, id)
+                            .map_or_else(|| live.primary_name(), str::to_string)
+                    };
+                    // Each listed row on a line of its own, after the context it is on. The
+                    // context leads: the box cuts a line that is too long from the right,
+                    // and of a long name and the Prism Central it is on, the name is the
+                    // half that can afford to lose its end.
+                    let listed = confirm.names.len();
+                    confirm.names = pending
+                        .rows
+                        .iter()
+                        .take(listed)
+                        .map(|(id, name)| format!("on {}: {name}", on(id)))
+                        .collect();
+                    // Where every row is, for the box to count the ones it does not list
+                    // per context: no Prism Central the bulk reaches is left unnamed under
+                    // "and N more".
+                    confirm.sites = pending.rows.iter().map(|(id, _)| on(id)).collect();
+                    busiest = sites
+                        .iter()
+                        .map(|site| confirm.sites.iter().filter(|s| *s == site).count())
+                        .max()
+                        .unwrap_or(busiest);
+                }
+                confirm.pacing =
+                    crate::confirm::pacing_note_across(action.rate, busiest, names.len());
+                self.confirm = Some(confirm);
                 self.mode = Mode::Confirm;
             }
         }
@@ -490,24 +731,75 @@ impl App {
         // What each request is for: the rows, each with the context it was listed from, or
         // for an action on the collection the table itself, in the context the table is in.
         let on_collection = !pending.action.acts_on_a_row();
-        let targets: Vec<(Option<String>, nutsh_prism::Entity)> = if on_collection {
+        let joined = !live.peers.is_empty();
+        // `Err` is a row the store no longer has, kept in its place in the order with the
+        // name it was confirmed under.
+        //
+        // A row travels with the name the menu and the confirm called it, so the status line
+        // and the journal say the same thing the user agreed to.
+        type Target = (
+            Option<String>,
+            Result<nutsh_prism::Entity, (String, String)>,
+            Option<String>,
+        );
+        let targets: Vec<Target> = if on_collection {
             vec![(
                 key.context.as_deref().map(str::to_string),
-                collection_stand_in(kind),
+                Ok(collection_stand_in(kind)),
+                None,
             )]
         } else {
             pending
                 .rows
                 .iter()
-                .filter_map(|(ext_id, _)| {
-                    let (site, entity) = live.locate(&key, ext_id);
-                    Some((site.map(str::to_string), entity?.clone()))
+                .map(|(id, name)| {
+                    let (site, entity) = live.locate(&key, id);
+                    let ext_id = Live::split_row_id(id).1.to_string();
+                    (
+                        site.map(str::to_string),
+                        entity.cloned().ok_or((ext_id, name.clone())),
+                        Some(name.clone()),
+                    )
                 })
                 .collect()
         };
-        for (site, entity) in targets {
+        for (site, entity, shown) in targets {
             let site = site.as_deref();
             let context = site.map_or_else(|| primary.clone(), str::to_string);
+            // A row the store can no longer produce: it left its table while the form or
+            // the confirm sat open, and no single read holds its document. It is not sent
+            // - there is nothing to build a request from, and a row with the same extId on
+            // another Prism Central is another entity - and it is not dropped quietly
+            // either: the status line and the journal both say it was skipped. The rest of
+            // a bulk still goes: every remaining row was confirmed by name, and what is
+            // sent is a subset of what was confirmed.
+            //
+            // Absent from the last list is not the test. A walk stops at the kind's row
+            // budget, so a list that did not return a row has not said it was deleted; a
+            // row whose document is still held is sent to its own Prism Central under its
+            // own id, and that Prism Central answers for it.
+            let entity = match entity {
+                Ok(entity) => entity,
+                Err((ext_id, name)) => {
+                    live.journal.record(
+                        Attempt {
+                            context: &context,
+                            kind,
+                            ext_id: &ext_id,
+                            name: &name,
+                            action: pending.action.name,
+                        },
+                        now,
+                        JournalOutcome::Denied("gone before it was sent".into()),
+                    );
+                    failures.push(if joined {
+                        format!("{name} is gone from {context}: not sent")
+                    } else {
+                        format!("{name} is gone: not sent")
+                    });
+                    continue;
+                }
+            };
             let Some(client) = live.session_of(site).map(|s| s.client.clone()) else {
                 failures.push(format!("{context} is no longer joined"));
                 continue;
@@ -549,6 +841,8 @@ impl App {
                 };
             if on_collection {
                 plan.name = named.unwrap_or_else(|| kind.display.to_string());
+            } else if let Some(shown) = shown {
+                plan.name = shown;
             }
             let journal = live.journal.record(
                 Attempt {
@@ -564,13 +858,18 @@ impl App {
             work.push((client, plan, journal));
         }
         let started = work.len();
+        let sent: Vec<JournalId> = work.iter().map(|(_, _, journal)| *journal).collect();
         if started > 0 {
             // The marks are what this action was gathered for, and they are spent: leaving them
             // set would let the next keypress re-run the same bulk on the same rows. Kept when
             // nothing could be planned, so a refusal leaves the selection to try something else
             // with.
-            // An action on the collection never used them, and leaves them as they were.
-            if !on_collection && let Some(view) = live.table_mut() {
+            // An action on the collection never used them, and leaves them as they were; so
+            // does one started over a pane's or a picker's own row.
+            if !on_collection
+                && !pending.anchored
+                && let Some(view) = live.table_mut()
+            {
                 view.marks.clear();
             }
             runtime.spawn(async move {
@@ -586,8 +885,28 @@ impl App {
                 }
             });
         }
+        // This line lasts until the first request answers. What the lines about the
+        // requests that were sent go on saying about the ones that were not is kept apart,
+        // and is this run's alone: the last one's note is not this one's to carry.
+        live.short = match failures.as_slice() {
+            [first, more @ ..] if started > 0 => Some(Short {
+                journals: sent,
+                note: if more.is_empty() {
+                    first.clone()
+                } else {
+                    format!("{first}, and {} more not sent", more.len())
+                },
+            }),
+            _ => None,
+        };
         if let Some(first) = failures.first() {
-            self.status = Some(first.clone());
+            // The first reason, and the count when it is not the whole story: a bulk that
+            // went out short has to say so on the line that reports it.
+            self.status = Some(if started > 0 || failures.len() > 1 {
+                format!("{first} ({started} started, {} not sent)", failures.len())
+            } else {
+                first.clone()
+            });
         } else if started > 1 {
             self.status = Some(format!("{started} actions started"));
         }
@@ -603,9 +922,15 @@ impl App {
                 self.menu = None;
                 self.mode = self.acting_from();
             }
-            // A greyed row is not refused here: `start` composes the same reason the row is
-            // showing, so the menu and a direct key can never disagree about why.
-            menu::Event::Chose(action) => self.start(action),
+            // A greyed row is not refused here: `start_over` composes the same reason the
+            // row is showing, so the menu and a direct key can never disagree about why.
+            //
+            // Over what the menu was opened on and its title names, not over what the
+            // table has under its cursor by now.
+            menu::Event::Chose(action) => {
+                let over = self.menu_over.clone();
+                self.start_over(action, over);
+            }
         }
     }
 

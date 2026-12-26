@@ -294,7 +294,7 @@ impl App {
         // The picker greys its actions on this account's roles, and a draw cannot start the
         // four list calls that answer for them; `a` does the same for the same reason.
         self.start_can_i();
-        let Some(picker) = self.build_picker() else {
+        let Some((picker, row)) = self.build_picker() else {
             return;
         };
         if picker.is_empty() {
@@ -302,13 +302,18 @@ impl App {
             return;
         }
         self.picker = Some(picker);
+        self.picker_row = Some(row);
         self.mode = Mode::Picker;
     }
 
     /// The picker for the row under the cursor, greyed by what this session serves; `None`
-    /// when there is no row.
-    pub(super) fn build_picker(&self) -> Option<Picker> {
-        let actions = self.entity_action_rows();
+    /// when there is no row. With it, the row itself, for the picker's actions to run on.
+    ///
+    /// The actions are greyed for that one row, marks or no marks: the box names the row it
+    /// is over and says nothing of any other.
+    pub(super) fn build_picker(&self) -> Option<(Picker, Anchor)> {
+        let anchor = self.anchor_under_cursor()?;
+        let actions = self.entity_action_rows(Some(&anchor));
         let row_id = self.selected_ext_id()?;
         let live = self.live.as_ref()?;
         let cursor = self.cursor_table()?;
@@ -316,12 +321,15 @@ impl App {
         // greys its children by what that context serves.
         let (site, entity) = live.find_row(cursor.key, &row_id)?;
         let session = live.session_for(site.or(cursor.key.context.as_deref()));
-        Some(Picker::open(
-            cursor.key.kind,
-            entity.ext_id.clone(),
-            entity.name.clone(),
-            |kind| unavailable_reason(session, kind),
-            actions,
+        Some((
+            Picker::open(
+                cursor.key.kind,
+                entity.ext_id.clone(),
+                super::actions::shown_name(cursor.key.kind, entity, live.store.names(), self.now),
+                |kind| unavailable_reason(session, kind),
+                actions,
+            ),
+            anchor,
         ))
     }
 
@@ -333,17 +341,27 @@ impl App {
             picker::Event::Filtered | picker::Event::Moved | picker::Event::Ignored => {}
             picker::Event::Cancelled => {
                 self.picker = None;
+                self.picker_row = None;
                 self.mode = Mode::Table;
             }
             // The same refusal the menu greys the row with, and the same path it runs down:
             // `start` composes the reason again, so the box and a direct key cannot disagree.
+            //
+            // On the row the picker was opened over, held since then: the cursor is an index,
+            // and the marks were gathered for something else.
             picker::Event::Run(action) => {
                 self.picker = None;
                 self.mode = Mode::Table;
-                self.start(action);
+                match self.picker_row.take() {
+                    Some(row) => self.start_over(action, Over::Row(row)),
+                    None => {
+                        self.status = Some("the row this action was started on is gone".into());
+                    }
+                }
             }
             picker::Event::Chose(child) => {
                 let picker = self.picker.take().expect("borrowed above");
+                let row = self.picker_row.take();
                 self.mode = Mode::Table;
                 // A greyed child has nothing to open; the reason is all this key can offer.
                 if let Some(reason) = picker
@@ -353,27 +371,37 @@ impl App {
                     self.status = Some(reason);
                     return;
                 }
-                // The child is listed from the context the row came from: the merged row's
-                // id names it, and a row of a child table inherits its table's.
-                let site = self
-                    .selected_ext_id()
-                    .and_then(|id| Live::split_row_id(&id).0.map(std::sync::Arc::from));
+                // The child is listed from the context the row came from, and the held row's
+                // key carries it: the peer a merged row named, or the context of the child
+                // table the row is in. Never read off the cursor here - it is an index, and
+                // the parent's extId under another Prism Central's name is another entity's
+                // children, in a table whose every action would then go to that one.
+                let Some(row) = row else {
+                    self.status = Some("the row this was opened on is gone".into());
+                    return;
+                };
                 let Some(live) = self.live.as_mut() else {
                     return;
                 };
+                // A row of a context dropped while the box was open has no Prism Central to
+                // list its children from, and the session's own holds none of them. Said, so
+                // the key is not one that does nothing.
+                if let Some(name) = row.key.context.as_deref()
+                    && live.session_of(Some(name)).is_none()
+                {
+                    self.status = Some(format!("{name} is no longer joined"));
+                    return;
+                }
                 // The child's list path spells out the whole chain, so the row's own extId is
-                // appended to the parents the current view already carries.
-                let (mut parents, context) = live
-                    .table()
-                    .map(|v| (v.key.parents.clone(), v.key.context.clone()))
-                    .unwrap_or_default();
+                // appended to the parents its table already carries.
+                let mut parents = row.key.parents;
                 parents.push(picker.parent_ext_id);
                 push_view(
                     live,
                     child,
                     parents,
                     Some(picker.parent_name),
-                    site.or(context),
+                    row.key.context,
                 );
             }
         }

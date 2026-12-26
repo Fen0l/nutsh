@@ -12,6 +12,7 @@ pub mod secrets;
 
 #[cfg(any(
     target_os = "macos",
+    windows,
     all(target_os = "linux", feature = "linux-keyring")
 ))]
 pub mod keyring_store;

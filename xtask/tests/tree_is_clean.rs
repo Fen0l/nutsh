@@ -84,13 +84,14 @@ fn runs(line: &str) -> impl Iterator<Item = String> {
 
 /// Every token one run offers: each part between the dots and hyphens, each also with its
 /// trailing digits taken off, because a laboratory numbers its machines and `LAB-THING03` and
-/// `LAB-THING07` are the same name twice. A run of four or more octets is an address, and what
-/// identifies an address is the network it sits in, so the leading two and three octets go in as
-/// tokens of their own.
+/// `LAB-THING07` are the same name twice. A run of two or more octets is an address or the start
+/// of one, and what identifies an address is the network it sits in, so the leading two and
+/// three octets go in as tokens of their own. A dot at either end is the sentence's, not the
+/// address's.
 fn tokens(run: &str) -> Vec<String> {
     let mut out = Vec::new();
     for segment in run.split('-') {
-        let parts: Vec<&str> = segment.split('.').collect();
+        let parts: Vec<&str> = segment.trim_matches('.').split('.').collect();
         for part in parts.iter().filter(|p| !p.is_empty()) {
             out.push((*part).to_string());
             let stem: String = part.chars().take_while(char::is_ascii_alphabetic).collect();
@@ -98,9 +99,12 @@ fn tokens(run: &str) -> Vec<String> {
                 out.push(stem);
             }
         }
-        if parts.len() >= 4 && parts.iter().all(|p| is_octet(p)) {
+        // A prefix names a range as well as a whole address does.
+        if parts.len() >= 2 && parts.iter().all(|p| is_octet(p)) {
             out.push(format!("{}.{}", parts[0], parts[1]));
-            out.push(format!("{}.{}.{}", parts[0], parts[1], parts[2]));
+            if parts.len() >= 3 {
+                out.push(format!("{}.{}.{}", parts[0], parts[1], parts[2]));
+            }
         }
     }
     out
@@ -143,8 +147,14 @@ fn findings(line: &str) -> Vec<String> {
     found
 }
 
+/// Asked at run time: `cargo run` and `cargo test` say which checkout they were started in,
+/// and a build directory shared between checkouts can hand this one a binary compiled in
+/// another.
 fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    manifest
         .parent()
         .expect("xtask sits in the workspace")
         .to_path_buf()

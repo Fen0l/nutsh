@@ -159,11 +159,12 @@ impl App {
             // An action on the collection was started on no row, so none can have gone.
             let stand_in;
             let entity = if action.acts_on_a_row() {
+                // `locate`, as the send does: a row that has left the session's table is not
+                // checked against another Prism Central's row with the same extId.
                 pending
                     .rows
                     .iter()
-                    .find_map(|(id, _)| live.find_row(&pending.key, id))?
-                    .1
+                    .find_map(|(id, _)| live.locate(&pending.key, id).1)?
             } else {
                 stand_in = super::actions::collection_stand_in(pending.key.kind);
                 &stand_in

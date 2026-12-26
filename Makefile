@@ -2,16 +2,18 @@
 
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 
+# The same commands as .github/workflows/ci.yml, flags included; xtask/tests/ci_parity.rs
+# holds the two together. --locked makes a stale Cargo.lock fail here as it does there.
 ci: fmt clippy test drift
 
 fmt:
 	cargo fmt --all --check
 
 clippy:
-	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy --workspace --all-targets --locked -- -D warnings
 
 test:
-	cargo test --workspace
+	cargo test --workspace --locked
 
 # The committed catalog must match specs/, and the coverage tables the catalog; CI fails on
 # drift. gen-coverage reads the catalog, so it runs second.

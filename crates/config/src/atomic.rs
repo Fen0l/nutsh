@@ -84,6 +84,23 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// The whole dance where there are no modes to assert: the directory is created, the file
+    /// replaces the one already there, and no temp file is left beside it. Replacing is the
+    /// part a platform can differ on.
+    #[test]
+    fn write_private_replaces_an_existing_file_and_leaves_no_litter() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a").join("config.toml");
+        write_private(&path, "first").unwrap();
+        write_private(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        let left: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("config.toml")]);
+    }
+
     /// The three primitives `save` has always used, now public and used by the cache as well:
     /// a directory this call creates is 0700, a file it writes is 0600, and neither is ever a
     /// pre-planted file's mode.

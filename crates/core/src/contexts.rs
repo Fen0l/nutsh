@@ -11,7 +11,9 @@ use crate::session::Session;
 ///
 /// `Interval`, `Refresh` and `Word` ride along for the same reason: the TUI does not depend on
 /// the config crate, and it reads a schedule on every frame.
-pub use nutsh_config::{Header, Interval, LogLevel, Refresh, Word};
+///
+/// `Auth` too: what a context's secret is called, on screen and in every message about it.
+pub use nutsh_config::{Auth, Header, Interval, LogLevel, Refresh, Word};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextRow {
@@ -25,7 +27,8 @@ pub struct ContextRow {
     pub insecure: bool,
     /// `current_context`, or the row the command line selected.
     pub current: bool,
-    /// A stored secret exists, or `NUTSH_PASSWORD` was set.
+    /// A stored secret exists - a password, or an API key for a context that authenticates
+    /// with one - or `NUTSH_PASSWORD` was set for the `(env)` row.
     pub has_password: bool,
 }
 
@@ -122,8 +125,18 @@ pub trait Contexts: Send + Sync {
     fn select(&self, name: Option<&str>) {
         let _ = name;
     }
-    /// The context and its secret; refuses `(env)`. The context is gone once this returns
-    /// `Ok`, so a secret store that could not be reached comes back as a warning.
+    /// What `name`'s secret is: a password, or a service account's API key. It decides what
+    /// the login box asks for and what a message calls it, so it is answered without reading
+    /// anything: the login box asks on every frame. A name nobody listed, the `(env)` row and
+    /// an implementation with only password contexts - the test fakes - say `Password`.
+    fn auth(&self, name: &str) -> Auth {
+        let _ = name;
+        Auth::Password
+    }
+    /// The context and its secret; refuses `(env)`, and refuses a context that records an API
+    /// key made for it, with [`key_stays_valid`]: removing it would leave that key valid on
+    /// the Prism Central with nothing left that names it. The context is gone once this
+    /// returns `Ok`, so a secret store that could not be reached comes back as a warning.
     fn remove(&self, name: &str) -> anyhow::Result<Vec<String>>;
     /// Persist the skin `:skin` chose: the current context's own `skin` when it pins one, since
     /// that would override `[skin].name` again at the next start, and `[skin].name` otherwise.
@@ -441,16 +454,57 @@ pub fn settings_of(cfg: &nutsh_config::Config, flags: &Flags) -> Vec<Setting> {
 
 pub const ENV_ROW: &str = "(env)";
 
-/// What a context with no stored password says on screen, where the login box is right there
+/// What a context's secret is called when a person is asked for it or told about it.
+pub fn secret_word(auth: Auth) -> &'static str {
+    match auth {
+        Auth::Password => "password",
+        Auth::ApiKey => "API key",
+    }
+}
+
+/// The variable that carries a secret of this kind. Two variables rather than one, so the
+/// advice has to name the one this context reads.
+pub fn secret_env(auth: Auth) -> &'static str {
+    match auth {
+        Auth::Password => "NUTSH_PASSWORD",
+        Auth::ApiKey => "NUTSH_API_KEY",
+    }
+}
+
+/// What a context with no stored secret says on screen, where the login box is right there
 /// to type into. The seam raises it and the Contexts screen shows it, so it is written once.
-pub fn no_stored_password(name: &str) -> String {
-    format!("no stored password for {name}; run `nutsh ctx login {name}` or type it here")
+pub fn no_stored_secret(name: &str, auth: Auth) -> String {
+    format!(
+        "no stored {} for {name}; run `nutsh ctx login {name}` or type it here",
+        secret_word(auth)
+    )
 }
 
 /// The same fact for a run with no screen - `--snapshot`, and anything else that reports on
 /// stderr - where "here" is nowhere and the environment is the second way out.
-pub fn no_stored_password_cli(name: &str) -> String {
-    format!("no stored password for {name}; run `nutsh ctx login {name}` or set NUTSH_PASSWORD")
+pub fn no_stored_secret_cli(name: &str, auth: Auth) -> String {
+    format!(
+        "no stored {} for {name}; run `nutsh ctx login {name}` or set {}",
+        secret_word(auth),
+        secret_env(auth)
+    )
+}
+
+/// Why a context that records a created API key is not removed or replaced, and the two ways
+/// on. `otherwise` is the command that goes ahead and leaves the key valid.
+///
+/// Three lines, in the order they can least afford to be lost. The Contexts screen's message
+/// area cuts a line at the terminal's width rather than wrap it, and on a short terminal
+/// shows fewer lines from the top: so the command that revokes comes first, the one that
+/// keeps the key second, and the host - the one part whose length nobody here chose - is the
+/// end of the last line, where a cut costs a tail of a name and no command. At eighty columns
+/// the first line is whole for a context name of up to twenty-two characters.
+pub fn key_stays_valid(name: &str, host: &str, otherwise: &str) -> String {
+    format!(
+        "revoke its key first: nutsh ctx key revoke {name} --from CONTEXT\n\
+         or keep the key valid: {otherwise}\n\
+         context {name} records an API key that would stay valid on {host}"
+    )
 }
 
 #[cfg(test)]
@@ -495,8 +549,8 @@ mod tests {
     /// differs, and it has to match where the words are going to be read.
     #[test]
     fn the_missing_password_advice_offers_a_way_out_that_exists() {
-        let screen = no_stored_password("lab");
-        let cli = no_stored_password_cli("lab");
+        let screen = no_stored_secret("lab", Auth::Password);
+        let cli = no_stored_secret_cli("lab", Auth::Password);
         for text in [&screen, &cli] {
             assert!(text.starts_with("no stored password for lab"), "{text}");
             assert!(text.contains("`nutsh ctx login lab`"), "{text}");
@@ -504,6 +558,57 @@ mod tests {
         assert!(screen.ends_with("or type it here"), "{screen}");
         assert!(cli.ends_with("or set NUTSH_PASSWORD"), "{cli}");
         assert!(!cli.contains("here"), "there is no here on stderr: {cli}");
+    }
+
+    /// A key context is missing a key, and the variable that would supply one is the key's:
+    /// `NUTSH_PASSWORD` is never read for it, so naming it would be advice that cannot work.
+    #[test]
+    fn the_missing_key_advice_names_the_key_and_its_own_variable() {
+        let screen = no_stored_secret("svc", Auth::ApiKey);
+        let cli = no_stored_secret_cli("svc", Auth::ApiKey);
+        assert_eq!(
+            screen,
+            "no stored API key for svc; run `nutsh ctx login svc` or type it here"
+        );
+        assert_eq!(
+            cli,
+            "no stored API key for svc; run `nutsh ctx login svc` or set NUTSH_API_KEY"
+        );
+        for text in [&screen, &cli] {
+            assert!(!text.to_lowercase().contains("password"), "{text}");
+        }
+    }
+
+    /// The refusal names both ways on, and what a narrow or a short terminal takes from it
+    /// is never a command: the commands are the first two lines and fit eighty columns, and
+    /// the host, however long, is the tail of the third.
+    #[test]
+    fn the_key_refusal_fits_the_screen_that_shows_it() {
+        const HOST: &str = "prism-central.prod.example.com";
+        let text = key_stays_valid(
+            "backup-reader",
+            HOST,
+            "nutsh ctx remove backup-reader --keep-key",
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 3, "{text}");
+        assert_eq!(
+            lines[0],
+            "revoke its key first: nutsh ctx key revoke backup-reader --from CONTEXT"
+        );
+        assert_eq!(
+            lines[1],
+            "or keep the key valid: nutsh ctx remove backup-reader --keep-key"
+        );
+        for line in &lines[..2] {
+            assert!(line.chars().count() <= 80, "{line}");
+            assert!(!line.contains(HOST), "{line}");
+        }
+        assert_eq!(
+            lines[2],
+            format!("context backup-reader records an API key that would stay valid on {HOST}")
+        );
+        assert!(lines[2].ends_with(HOST), "{text}");
     }
 
     /// The `Env` variant still says whether a password came with it, since that is what the

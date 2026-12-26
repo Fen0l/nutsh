@@ -28,5 +28,11 @@ zbus-secret-service-keyring-store = { version = "1", optional = true, features =
 keyring-core = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
+# Windows Credential Manager. Without the default `search` feature: a credential is looked up
+# by its name there, and the feature costs a regex engine nothing here would call.
+[target.'cfg(windows)'.dependencies]
+keyring-core = "1"
+windows-native-keyring-store = { version = "1", default-features = false }
+
 [dev-dependencies]
 tempfile.workspace = true
